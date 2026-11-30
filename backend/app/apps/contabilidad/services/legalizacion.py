@@ -241,9 +241,9 @@ def armar_plano(db: Session, fecha: date, ids: list[int] | None, empresa: str, u
     siguiente = max(usados + [c.ultimo_numero or 0])
     libro = xlwt.Workbook(encoding="utf-8")
     hoja = libro.add_sheet("Encabezados+Detalles Contables")
-    negrita, f_fecha = xlwt.easyxf("font: bold on"), xlwt.easyxf(num_format_str="DD/MM/YYYY")
+    f_fecha = xlwt.easyxf(num_format_str="M/D/YY")  # igual al modelo de World Office (formato de fecha corta)
     for j, t in enumerate(COLUMNAS_NC):
-        hoja.write(0, j, t, negrita)
+        hoja.write(0, j, t)
     col = {t: j for j, t in enumerate(COLUMNAS_NC)}
     fila, items = 1, []
     for leg in legs:

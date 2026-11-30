@@ -49,7 +49,7 @@ export default function PlanoLegalizaciones() {
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "plano_legalizaciones.xls";
+      a.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "NotaContabilidadEncabezadosDetallesContablesWO.xls";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setMsg({ tipo: "ok", texto: "Plano descargado. Cárguelo en World Office y marque abajo las legalizaciones que quedaron contabilizadas." });

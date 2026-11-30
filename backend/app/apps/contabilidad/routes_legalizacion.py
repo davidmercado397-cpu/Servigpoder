@@ -225,7 +225,7 @@ def descargar_plano(data: PlanoIn, request: Request, db: DbSession, actual: Usua
     auditar(db, request, "ctb_leg_plano_descargado", actual.id, plano=p.id, fecha=data.fecha.isoformat(), legalizaciones=len(legs))
     db.commit()
     return StreamingResponse(BytesIO(contenido), media_type="application/vnd.ms-excel", headers={
-        "Content-Disposition": f'attachment; filename="plano_legalizaciones_{data.fecha:%Y-%m-%d}_{p.id}.xls"', "X-Plano-Id": str(p.id)})
+        "Content-Disposition": f'attachment; filename="NotaContabilidadEncabezadosDetallesContablesWO_{data.fecha:%Y-%m-%d}.xls"', "X-Plano-Id": str(p.id)})
 
 
 @router.get("/plano/todas", response_model=ApiResponse[list[dict]])

@@ -1,6 +1,6 @@
 "use client";
 
-import { UserMinus, UserPlus } from "lucide-react";
+import { Download, UserMinus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Paginador, usePaginacion } from "@/components/paginacion";
 import { RetirarEmpleado } from "@/components/speed-retiro";
@@ -38,10 +38,14 @@ export default function EmpleadosSpeed() {
 
   return (
     <div className="space-y-4">
-      <Titulo accion={liquidar && <SubirArchivo texto="Importar Listado (Excel)" onArchivo={async (f) => {
-        setError(""); setRes(null);
-        try { setRes(await subirArchivo<Importacion>("/speed/empleados/importar", f)); await cargar(); } catch (e) { setError(mensajeError(e)); }
-      }} />}>Empleados</Titulo>
+      <Titulo accion={<div className="flex flex-wrap gap-2">
+        <a className="btn-secundario" href={`/api/speed/empleados/excel${inactivos ? "?inactivos=true" : ""}`}
+          title="El Listado en el mismo formato del Excel que se importa (hoja LISTADO)"><Download className="h-4 w-4" /> Descargar Listado</a>
+        {liquidar && <SubirArchivo texto="Importar Listado (Excel)" onArchivo={async (f) => {
+          setError(""); setRes(null);
+          try { setRes(await subirArchivo<Importacion>("/speed/empleados/importar", f)); await cargar(); } catch (e) { setError(mensajeError(e)); }
+        }} />}
+      </div>}>Empleados</Titulo>
       <p className="text-sm text-slate-600">Se importan desde el Excel de colaboradores (hoja <b>LISTADO</b>). Cada vez que cambien los valores, vuelva a importarlo:
         se actualiza por cédula y quien ya no viene queda inactivo. El archivo se lee y se descarta; la dirección y el teléfono no se guardan.</p>
       {error && <Alerta>{error}</Alerta>}

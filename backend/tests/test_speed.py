@@ -638,3 +638,21 @@ def test_cruce_con_la_nomina_de_world_office(speed):
     # Un archivo que no es la nómina de World Office
     malo = speed.post(f"{API}/periodos/{p['id']}/cruce-wo/importar", files={"archivo": ("l.xlsx", listado_xlsx([]), XLSX)})
     assert malo.status_code == 422
+
+
+def test_descargar_el_listado_en_el_formato_de_importacion(speed):
+    sandra = fila(2, 52112768, "DOS SANDRA", regla="NO APLICA")
+    sandra[7] = "SANDRA"
+    archivo = listado_xlsx([fila(1, 1006306373, "UNO GENERAL", bonif=15000, nota="Auxilio de puesto"), sandra])
+    assert speed.post(f"{API}/empleados/importar", files={"archivo": ("l.xlsx", archivo, XLSX)}).status_code == 200
+    antes = {e["cedula"]: e for e in speed.get(f"{API}/empleados").json()["data"]}
+    r = speed.get(f"{API}/empleados/excel")
+    assert r.status_code == 200
+    hoja = load_workbook(io.BytesIO(r.content))["LISTADO"]
+    assert [c.value for c in hoja[5]][:3] == ["ITEMS", "Identificacion__", "Apellidos y Nombres_"] and hoja["V5"].value == "regla de programacion?"
+    assert hoja["B6"].value == 52112768 and hoja["H6"].value == "SANDRA" and hoja["V6"].value == "NO APLICA"
+    # Se puede volver a importar sin cambios
+    d = speed.post(f"{API}/empleados/importar", files={"archivo": ("l.xlsx", r.content, XLSX)}).json()["data"]
+    assert d["filas"] == 2 and d["nuevos"] == 0 and d["inactivados"] == []
+    despues = {e["cedula"]: e for e in speed.get(f"{API}/empleados").json()["data"]}
+    assert despues == antes

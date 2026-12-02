@@ -107,6 +107,17 @@ def empleados(db: DbSession, inactivos: bool = False, _=Depends(require(VER))):
     return ok([_empleado_out(e) for e in db.scalars(q)])
 
 
+@router.get("/empleados/excel")
+def empleados_excel(db: DbSession, inactivos: bool = False, _=Depends(require(VER))):
+    """El Listado de empleados en el mismo formato del Excel que se importa (se puede corregir y volver a importar)."""
+    q = select(SpdEmpleado).order_by(SpdEmpleado.nombre)
+    if not inactivos:
+        q = q.where(SpdEmpleado.activo.is_(True))
+    contenido = listado.excel_listado(list(db.scalars(q)))
+    nombre = f"LISTADO SPEED {date.today().isoformat()}.xlsx"
+    return StreamingResponse(io.BytesIO(contenido), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
 @router.post("/empleados/importar", response_model=ApiResponse[dict], dependencies=[Depends(limitar("spd_importar", 10, 60))])
 async def importar(request: Request, db: DbSession, archivo: UploadFile = File(...), actual: Usuario = Depends(require(LIQUIDAR))):
     """Importa el Excel de colaboradores (hoja LISTADO). El archivo se lee y se descarta."""

@@ -9,6 +9,7 @@ import re
 import unicodedata
 from datetime import date, datetime
 
+import xlsxwriter
 from openpyxl import load_workbook
 
 
@@ -191,3 +192,55 @@ def leer_novedades(contenido: bytes) -> tuple[list[dict], list[str]]:
         else:
             salida.append(n)
     return salida, advertencias
+
+
+# Encabezados del Listado tal como los trae el Excel de colaboradores (la exportación se puede volver a importar)
+ENCABEZADO_LISTADO = ["ITEMS", "Identificacion__", "Apellidos y Nombres_", "Direccion Empleado", "Numero Telefonico", "Fecha de Ingreso",
+                      "Tipo de Contrato", "TIPO DE NOMINA", "Cargo", "Área", "Puesto", "Cliente", "Tipo de turno", "Salario",
+                      "Auxilio de transporte", "Horas extras", "Comisiones", "Ley 2466", "Bonificaciones", "Rodamiento", "Rodamiento",
+                      "regla de programacion?"]
+
+
+def excel_listado(empleados: list, empresa: str = "SPEED SECURITY LTDA") -> bytes:
+    """El Listado de empleados en el mismo formato en que se importa (hoja LISTADO, encabezados en la fila 5).
+    La dirección y el teléfono van vacíos porque la plataforma no los guarda."""
+    buf = io.BytesIO()
+    libro = xlsxwriter.Workbook(buf, {"in_memory": True})
+    hoja = libro.add_worksheet("LISTADO")
+    titulo = libro.add_format({"bold": True, "font_size": 12})
+    negrita = libro.add_format({"bold": True, "bg_color": "#D9E1F2", "border": 1, "text_wrap": True, "valign": "vcenter"})
+    fecha = libro.add_format({"num_format": "dd/mm/yyyy"})
+    plata = libro.add_format({"num_format": "#,##0"})
+    cedula = libro.add_format({"num_format": "0"})
+    hoja.write(0, 1, empresa, titulo)
+    hoja.write(1, 1, f"LISTADO DE COLABORADORES · {date.today().strftime('%d/%m/%Y')}")
+    hoja.write(3, 13, "Salarial", negrita)
+    hoja.write_row(4, 0, ENCABEZADO_LISTADO, negrita)
+    totales = [0.0] * 7
+    for i, e in enumerate(empleados, start=5):
+        hoja.write_number(i, 0, i - 4)
+        if str(e.cedula).isdigit():
+            hoja.write_number(i, 1, int(e.cedula), cedula)
+        else:
+            hoja.write_string(i, 1, str(e.cedula))
+        hoja.write_string(i, 2, e.nombre or "")
+        if e.fecha_ingreso:
+            hoja.write_datetime(i, 5, datetime(e.fecha_ingreso.year, e.fecha_ingreso.month, e.fecha_ingreso.day), fecha)
+        hoja.write_row(i, 6, [e.tipo_contrato or "", e.grupo or "", e.cargo or "", e.area or "", e.puesto or "", e.cliente or "",
+                              e.tipo_turno or ""])
+        valores = [float(getattr(e, c) or 0) for c in ("salario", "auxilio_listado", "horas_extras", "comisiones", "ley_2466",
+                                                         "bonificaciones", "rodamiento")]
+        for j, v in enumerate(valores):
+            hoja.write_number(i, 13 + j, v, plata)
+            totales[j] += v
+        hoja.write_string(i, 20, e.nota or "")
+        hoja.write_string(i, 21, "SI APLICA" if e.aplica_programacion else "NO APLICA")
+    fila_total = 5 + len(empleados)
+    for j, v in enumerate(totales):
+        hoja.write_number(fila_total, 13 + j, v, plata)
+    for col, ancho in enumerate((7, 14, 38, 18, 14, 13, 14, 14, 22, 16, 30, 34, 22, 13, 13, 13, 12, 11, 13, 12, 40, 14)):
+        hoja.set_column(col, col, ancho)
+    hoja.freeze_panes(5, 3)
+    hoja.autofilter(4, 0, fila_total - 1, len(ENCABEZADO_LISTADO) - 1)
+    libro.close()
+    return buf.getvalue()

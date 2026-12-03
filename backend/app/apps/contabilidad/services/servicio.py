@@ -25,7 +25,10 @@ CENTROS_INICIALES = ["Administracion"]
 
 # Datos iniciales de la configuración por empresa (código de la empresa). Speed usa los de la tabla.
 DATOS_EMPRESA = {
-    "integrar": {"empresa_nombre": "INTEGRAR SECURITY GROUP LTDA", "empresa_nit": "901539801", "fuente": "dian"},
+    # Integrar (2026-12-03): facturas FC / FC (la siguiente es la 2611015); cuentas de cobro FC / DS (la siguiente es la 60)
+    "integrar": {"empresa_nombre": "INTEGRAR SECURITY GROUP LTDA", "empresa_nit": "901539801", "fuente": "dian",
+                 "tipo_documento": "FC", "prefijo": "FC", "tipo_documento_ds": "FC", "prefijo_ds": "DS",
+                 "ultimo_fc": 2611014, "ultimo_ds": 59},
 }
 
 

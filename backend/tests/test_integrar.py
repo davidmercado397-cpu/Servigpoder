@@ -32,6 +32,10 @@ def integrar(admin):
 def test_integrar_arranca_con_sus_datos_y_sin_correo(integrar):
     c = integrar.get(f"{API}/config").json()["data"]
     assert (c["empresa_nombre"], c["empresa_nit"], c["fuente"]) == ("INTEGRAR SECURITY GROUP LTDA", INTEGRAR_NIT, "dian")
+    assert (c["tipo_documento"], c["prefijo"], c["ultimo_fc"]) == ("FC", "FC", 2611014)
+    assert (c["tipo_documento_ds"], c["prefijo_ds"], c["ultimo_ds"]) == ("FC", "DS", 59)
+    leg = integrar.get(f"{API}/legalizaciones/config/datos").json()["data"]
+    assert (leg["tipo_documento"], leg["prefijo"], leg["ultimo_numero"]) == ("NC", "LG", 0)
     assert integrar.get(f"{API}/resumen").json()["data"]["fuente"] == "dian"
     assert integrar.post(f"{API}/buzon/leer").status_code == 409  # en Integrar no se revisa el correo
 
@@ -84,11 +88,12 @@ def test_excel_de_la_dian_con_productos_por_proveedor(integrar):
     f = integrar.put(f"{API}/facturas/{a['id']}", json={"nota": "PAPELERIA", "lista": True, "lineas": [
         {"id": a["lineas"][0]["id"], "producto": "519530", "centro_costos": "Administracion", "nota": "papeleria"}]})
     assert f.status_code == 200, f.text
-    p = integrar.post(f"{API}/plano", json={"fecha": date(2026, 12, 3).isoformat(), "ids": [a["id"]]})
+    p = integrar.post(f"{API}/plano", json={"fecha": date(2026, 11, 30).isoformat(), "ids": [a["id"]]})
     assert p.status_code == 200, p.text
     hoja = xlrd.open_workbook(file_contents=p.content).sheet_by_index(0)
     fila1 = dict(zip(hoja.row_values(0), hoja.row_values(1)))
     assert fila1["Encab: Empresa"] == "INTEGRAR SECURITY GROUP LTDA" and fila1["Encab: No. Dto Ext"] in (4548, "4548")
+    assert (fila1["Encab: Tipo Documento"], fila1["Encab: Prefijo"], fila1["Encab: Documento Número"]) == ("FC", "FC", 2611015)
 
 
 def test_excel_que_no_es_de_la_dian(integrar):

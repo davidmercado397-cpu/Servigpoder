@@ -10,7 +10,7 @@ import { usePermiso } from "@/lib/sesion";
 type Modelo = { id: string; nombre: string; precio_entrada: number | null; precio_salida: number | null; imagenes: boolean; archivos: boolean };
 type Config = {
   correo: string; clave_guardada: boolean; carpeta: string; ultima_lectura: string | null; ultimo_error: string;
-  modelo: string; modelo_general: string; ia: boolean;
+  modelo: string; modelo_general: string; ia: boolean; fuente: "correo" | "dian";
   empresa_nombre: string; empresa_nit: string; tipo_documento: string; prefijo: string; bodega: string; unidad: string;
   tipo_documento_ds: string; prefijo_ds: string; ultimo_fc: number | null; ultimo_ds: number | null;
 };
@@ -75,6 +75,20 @@ export default function ConfiguracionContabilidad() {
       {msg && <Alerta tipo={msg.tipo}>{msg.texto}</Alerta>}
 
       <section className="tarjeta space-y-3 p-4">
+        <h2 className="font-semibold text-slate-800">De dónde llegan las facturas</h2>
+        <div className="max-w-md">
+          <select className="input" disabled={!puede} value={c.fuente} onChange={(e) => set({ fuente: e.target.value as Config["fuente"] })}>
+            <option value="correo">Buzón de Gmail (botón «Revisar correo»)</option>
+            <option value="dian">Excel de documentos recibidos de la DIAN</option>
+          </select>
+          <p className="mt-1 text-xs text-slate-500">{c.fuente === "dian"
+            ? "Cada factura del Excel queda con una línea por el valor sin IVA y el producto que se ha usado con el proveedor en World Office (cargue abajo «Productos por proveedor»)."
+            : "Las facturas llegan al correo con el zip de la DIAN (XML y PDF) y se registran al dar «Revisar correo»."}
+            {" "}Siempre se pueden cargar unas pocas facturas a mano (zip, XML o PDF).</p>
+        </div>
+      </section>
+
+      {c.fuente === "correo" && <section className="tarjeta space-y-3 p-4">
         <h2 className="font-semibold text-slate-800">Buzón de Gmail</h2>
         <p className="text-sm text-slate-500">Las facturas que lleguen a este correo se registran cuando se da <b>«Revisar correo»</b> en Facturas recibidas. En la cuenta de Gmail: active la verificación en dos pasos y cree una
           <b> contraseña de aplicación</b> (Cuenta de Google → Seguridad → Contraseñas de aplicaciones); esa es la que va aquí, no la clave normal.
@@ -87,7 +101,7 @@ export default function ConfiguracionContabilidad() {
           <div><label className="label">Carpeta</label><input className="input" disabled={!puede} value={c.carpeta} onChange={(e) => set({ carpeta: e.target.value })} /></div>
         </div>
         <p className="text-xs text-slate-500">Última revisión: {fechaHora(c.ultima_lectura)}{c.ultimo_error ? ` · error: ${c.ultimo_error}` : ""}</p>
-      </section>
+      </section>}
 
       <section className="tarjeta space-y-3 p-4">
         <h2 className="font-semibold text-slate-800">Modelo de IA para las facturas</h2>
@@ -133,8 +147,8 @@ export default function ConfiguracionContabilidad() {
       {puede && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-primario" disabled={!!ocupado} onClick={guardar}>{ocupado === "guardar" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Guardar</button>
-          <button className="btn-secundario" disabled={!!ocupado || !c.clave_guardada} onClick={probar} title={c.clave_guardada ? "" : "Guarde primero la contraseña"}>
-            {ocupado === "probar" ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />} Probar conexión con Gmail</button>
+          {c.fuente === "correo" && <button className="btn-secundario" disabled={!!ocupado || !c.clave_guardada} onClick={probar} title={c.clave_guardada ? "" : "Guarde primero la contraseña"}>
+            {ocupado === "probar" ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />} Probar conexión con Gmail</button>}
         </div>
       )}
 

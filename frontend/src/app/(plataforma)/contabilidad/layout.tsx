@@ -1,7 +1,9 @@
 "use client";
 
 import { BookOpenCheck, FileSpreadsheet, HandCoins, Inbox, Mail, Settings2, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ShellApp, type GrupoMenu } from "@/components/shell-app";
+import { api } from "@/lib/api";
 
 const MENU: GrupoMenu[] = [
   {
@@ -25,8 +27,14 @@ const MENU: GrupoMenu[] = [
 ];
 
 export default function ContabilidadLayout({ children }: { children: React.ReactNode }) {
+  // En la empresa cuyas facturas llegan del Excel de la DIAN no hay buzón: no se muestran los correos leídos
+  const [dian, setDian] = useState(false);
+  useEffect(() => { api<{ fuente: string }>("/contabilidad/resumen").then((r) => setDian(r.fuente === "dian")).catch(() => {}); }, []);
+  const menu = dian
+    ? MENU.map((g) => ({ ...g, items: g.items.filter((i) => i.href !== "/contabilidad/correos") }))
+    : MENU;
   return (
-    <ShellApp nombre="Contabilidad" subtitulo="Compras y legalizaciones → World Office" icono={FileSpreadsheet} inicio="/contabilidad" menu={MENU}>
+    <ShellApp nombre="Contabilidad" subtitulo="Compras y legalizaciones → World Office" icono={FileSpreadsheet} inicio="/contabilidad" menu={menu}>
       {children}
     </ShellApp>
   );

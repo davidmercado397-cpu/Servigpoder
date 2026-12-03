@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.apps.contabilidad.models import (
-    APARTE, CONTABILIZADA, LISTA, PENDIENTE, CtbCentroCostos, CtbConfig, CtbFactura, CtbLinea, CtbPlano, CtbProducto,
+    APARTE, CONTABILIZADA, DESCARTADA, LISTA, PENDIENTE, CtbCentroCostos, CtbConfig, CtbFactura, CtbLinea, CtbPlano, CtbProducto,
     CtbProductoProveedor, CtbRegla, CtbTercero,
 )
 from app.apps.contabilidad.services import dian, ia_contable, plano
@@ -23,9 +23,21 @@ log = logging.getLogger("app.contabilidad")
 CENTROS_INICIALES = ["Administracion"]
 
 
+# Datos iniciales de la configuración por empresa (código de la empresa). Speed usa los de la tabla.
+DATOS_EMPRESA = {
+    "integrar": {"empresa_nombre": "INTEGRAR SECURITY GROUP LTDA", "empresa_nit": "901539801", "fuente": "dian"},
+}
+
+
+def empresa_de_la_sesion(db: Session) -> str:
+    """Código de la empresa a la que apunta la sesión (por su esquema emp_<codigo>)."""
+    mapa = db.get_bind().get_execution_options().get("schema_translate_map") or {}
+    return next((e.removeprefix("emp_") for e in mapa.values() if e), "")
+
+
 def sembrar(db: Session) -> None:
     if db.get(CtbConfig, 1) is None:
-        db.add(CtbConfig(id=1))
+        db.add(CtbConfig(id=1, **DATOS_EMPRESA.get(empresa_de_la_sesion(db), {})))
     if db.scalar(select(CtbCentroCostos.id).limit(1)) is None:
         for nombre in CENTROS_INICIALES:
             db.add(CtbCentroCostos(nombre=nombre))
@@ -60,9 +72,14 @@ class Resultado:
 
 def registrar(db: Session, f: dian.Factura, *, leida_con: str = "xml", origen: str = "correo", correo_de: str = "",
               correo_asunto: str = "", correo_fecha: datetime | None = None, proponer: bool = True) -> CtbFactura | None:
-    """Guarda los datos de la factura (nunca el documento). None si ya estaba (mismo CUFE)."""
-    if db.scalar(select(CtbFactura.id).where(CtbFactura.cufe == f.cufe)):
-        return None
+    """Guarda los datos de la factura (nunca el documento). None si ya estaba (mismo CUFE). Si estaba solo con los datos
+    del Excel de la DIAN (sin productos) y aún no se contabiliza, el XML la reemplaza con el detalle de los productos."""
+    previa = db.scalar(select(CtbFactura).where(CtbFactura.cufe == f.cufe))
+    if previa is not None:
+        if not (previa.leida_con == "dian" and leida_con == "xml" and previa.estado not in (CONTABILIZADA, DESCARTADA)):
+            return None
+        db.delete(previa)
+        db.flush()
     c = config(db)
     avisos = []
     estado, motivo = PENDIENTE, ""
@@ -103,6 +120,23 @@ def registrar(db: Session, f: dian.Factura, *, leida_con: str = "xml", origen: s
     if proponer:
         proponer_contabilizacion(db, fac)
     return fac
+
+
+def registrar_dian(db: Session, facturas: list[dian.Factura], avisos: dict[str, list[str]]) -> Resultado:
+    """Facturas del Excel de la DIAN (una línea con el valor sin IVA): el producto sale de lo usado con el proveedor en
+    World Office, sin IA (el Excel no trae el detalle que la IA necesitaría)."""
+    res = Resultado()
+    for f in facturas:
+        fac = registrar(db, f, leida_con="dian", origen="dian", proponer=False)
+        if fac is None:
+            res.duplicadas.append(f"{f.prefijo}{f.numero}")
+            continue
+        fac.avisos = [*fac.avisos, "Cargada del Excel de la DIAN: una sola línea con el valor sin IVA (el Excel no trae los "
+                                   "productos). Si sube el zip de la factura, se reemplaza con el detalle", *avisos.get(f.cufe, [])]
+        if fac.estado == PENDIENTE:
+            proponer_contabilizacion(db, fac, usar_ia=False)
+        res.nuevas.append(fac)
+    return res
 
 
 def procesar_archivos(db: Session, archivos: list[tuple[str, bytes]], **meta) -> Resultado:
@@ -232,7 +266,7 @@ def opciones_proveedor(db: Session, nit: str, limite: int = 15) -> list[dict]:
             for o in db.scalars(q)]
 
 
-def proponer_contabilizacion(db: Session, fac: CtbFactura) -> None:
+def proponer_contabilizacion(db: Session, fac: CtbFactura, usar_ia: bool = True) -> None:
     """Llena producto, centro de costos y notas de lo que esté vacío. Para no gastar de más:
     1. memoria: lo que ya se contabilizó igual con este proveedor se repite sin llamar a la IA;
     2. RAG: al agente solo le llegan las cuentas, reglas y ejemplos parecidos a la factura (no todo el catálogo);
@@ -271,7 +305,7 @@ def proponer_contabilizacion(db: Session, fac: CtbFactura) -> None:
 
     reglas = reglas_activas(db)
     por_id: dict[int, CtbRegla] = {r.id: r for r in reglas}
-    if pendientes and ia.configurada() and (productos or hist):
+    if pendientes and usar_ia and ia.configurada() and (productos or hist):
         productos_sel, reglas_sel, ejemplos = productos, reglas, []
         try:
             productos_sel, reglas_sel, ejemplos, tokens_vec = _contexto_rag(db, fac, pendientes, productos, reglas, hist)
@@ -293,8 +327,11 @@ def proponer_contabilizacion(db: Session, fac: CtbFactura) -> None:
             log.warning("La IA no propuso la factura %s: %s", fac.id, e.mensaje)
             fac.avisos = [*fac.avisos, f"La IA no pudo proponer la cuenta: {e.mensaje}"]
     por_n = {int(x.get("n") or 0): x for x in propuesta.get("lineas") or [] if isinstance(x, dict)}
-    # Sin IA: lo más usado con el proveedor
-    comun_p = Counter(h["producto"] for h in hist).most_common(1)
+    # Sin IA: lo más usado con el proveedor (en la plataforma o, si no hay, en World Office)
+    comun_p = Counter(h["producto"] for h in hist).most_common(1) or [(o["producto"], 0) for o in opciones[:1]]
+    if not propuesta and not hist and len(opciones) > 1 and any(not x.producto for x in fac.lineas):
+        fac.avisos = [*fac.avisos, f"Este proveedor se ha registrado con {len(opciones)} productos en World Office: se puso el más "
+                                   f"usado ({opciones[0]['producto']} {opciones[0]['nombre']}). Revise si es el correcto"]
     comun_c = Counter(h["centro_costos"] for h in hist if h["centro_costos"]).most_common(1)
     for x in fac.lineas:
         p = por_n.get(x.orden, {})

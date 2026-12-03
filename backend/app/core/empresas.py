@@ -29,6 +29,7 @@ EMPRESAS_INICIALES = (
     ("servigpoder", "Servigpoder", ("capacidad", "nomina", "reporte", "siesa", "planos", "costeo")),
     ("sera", "SERA", ("liquidador",)),
     ("speed", "Speed", ("speed", "contabilidad")),
+    ("integrar", "Integrar", ("contabilidad",)),
 )
 
 

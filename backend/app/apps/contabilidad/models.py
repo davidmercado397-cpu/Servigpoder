@@ -31,6 +31,9 @@ class CtbConfig(BaseEmpresa):
     clave_cifrada: Mapped[str | None] = mapped_column(Text, nullable=True)
     carpeta: Mapped[str] = mapped_column(String(80), default="INBOX")
     # El correo se revisa solo cuando el usuario lo pide (botón «Revisar correo»): no hay lectura automática
+    # De dónde llegan las facturas: «correo» (buzón de Gmail, Speed) o «dian» (Excel de documentos recibidos de la DIAN,
+    # sin productos: el producto sale de los productos por proveedor de World Office; Integrar)
+    fuente: Mapped[str] = mapped_column(String(10), default="correo", server_default="correo")
     # Modelo de IA para leer y proponer las facturas (solo este desarrollo; vacío = el modelo general de la plataforma)
     modelo: Mapped[str] = mapped_column(String(150), default="", server_default="")
     ultima_lectura: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -60,10 +63,10 @@ class CtbFactura(BaseEmpresa):
     cuenta_cobro: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     estado: Mapped[str] = mapped_column(String(20), default=PENDIENTE, index=True)
     motivo_aparte: Mapped[str] = mapped_column(String(300), default="")
-    # Cómo se leyó: xml (exacto) | ia (PDF o imagen leídos por la IA: verificar)
+    # Cómo se leyó: xml (exacto) | ia (PDF o imagen leídos por la IA: verificar) | dian (Excel de la DIAN: sin productos)
     leida_con: Mapped[str] = mapped_column(String(10), default="xml")
     # De dónde llegó (sin guardar el correo): remitente, asunto y fecha
-    origen: Mapped[str] = mapped_column(String(20), default="correo")  # correo | carga
+    origen: Mapped[str] = mapped_column(String(20), default="correo")  # correo | carga | dian
     correo_de: Mapped[str] = mapped_column(String(200), default="")
     correo_asunto: Mapped[str] = mapped_column(String(300), default="")
     correo_fecha: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -1,16 +1,17 @@
 "use client";
 
-import { AlertTriangle, Loader2, MailCheck, Upload } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Loader2, MailCheck, Upload } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Paginador, metaDe, usePaginacion, type MetaPagina } from "@/components/paginacion";
 import { Alerta, Titulo } from "@/components/ui";
-import { api, apiEnvelope, mensajeError } from "@/lib/api";
+import { api, apiEnvelope, mensajeError, subirArchivo } from "@/lib/api";
 import { ESTADOS, TAMANOS, fecha, fechaHora, plata, type Estado, type Factura } from "@/lib/contabilidad";
 import { usePermiso } from "@/lib/sesion";
 
 type Resumen = {
-  conteos: Partial<Record<Estado, number>>; ia: boolean; productos: number; terceros: number;
+  conteos: Partial<Record<Estado, number>>; ia: boolean; productos: number; terceros: number; productos_proveedor: number;
+  fuente: "correo" | "dian";
   buzon: { correo: string; clave_guardada: boolean; ultima_lectura: string | null; ultimo_error: string };
 };
 
@@ -21,9 +22,10 @@ export default function FacturasRecibidas() {
   const [lista, setLista] = useState<Factura[] | null>(null);
   const [meta, setMeta] = useState<MetaPagina | null>(null);
   const pag = usePaginacion([estado], TAMANOS);
-  const [ocupado, setOcupado] = useState<"" | "buzon" | "cargar">("");
+  const [ocupado, setOcupado] = useState<"" | "buzon" | "cargar" | "dian">("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "error" | "info"; texto: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const excelDian = useRef<HTMLInputElement>(null);
 
   const cargar = useCallback(() => {
     api<Resumen>("/contabilidad/resumen").then(setResumen).catch((e) => setMsg({ tipo: "error", texto: mensajeError(e) }));
@@ -42,6 +44,17 @@ export default function FacturasRecibidas() {
       cargar();
     } catch (e) { setMsg({ tipo: "error", texto: mensajeError(e) }); } finally { setOcupado(""); }
   }
+  async function subirDian(archivo: File | undefined) {
+    if (!archivo) return;
+    setMsg(null);
+    setOcupado("dian");
+    try {
+      const r = await subirArchivo<{ resultado: string; nuevas: number; sin_producto: number }>("/contabilidad/dian/importar", archivo);
+      setMsg({ tipo: "ok", texto: r.resultado + (r.sin_producto ? ` · ${r.sin_producto} sin producto: el proveedor no está en «Productos por proveedor»` : "") });
+      setEstado("pendiente");
+      cargar();
+    } catch (e) { setMsg({ tipo: "error", texto: mensajeError(e) }); } finally { setOcupado(""); }
+  }
   async function subir(archivos: File[]) {
     if (!archivos.length) return;
     setMsg(null);
@@ -56,29 +69,45 @@ export default function FacturasRecibidas() {
   }
 
   const b = resumen?.buzon;
+  const dian = resumen?.fuente === "dian";
   return (
     <div className="space-y-4">
       <Titulo accion={revisar && (
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primario" disabled={!!ocupado || !b?.correo || !b?.clave_guardada} onClick={leerBuzon}
+          {dian && <>
+            <button className="btn-primario" disabled={!!ocupado} onClick={() => excelDian.current?.click()}
+              title="Excel de documentos recibidos que exporta el portal de la DIAN">
+              {ocupado === "dian" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} {ocupado === "dian" ? "Leyendo el Excel…" : "Cargar Excel de la DIAN"}
+            </button>
+            <input ref={excelDian} type="file" accept=".xlsx" className="hidden" onChange={(e) => { subirDian(e.target.files?.[0]); e.target.value = ""; }} />
+          </>}
+          {resumen && !dian && <button className="btn-primario" disabled={!!ocupado || !b?.correo || !b?.clave_guardada} onClick={leerBuzon}
             title={b?.correo && b?.clave_guardada ? "Lee los correos nuevos del buzón y registra sus facturas" : "Configure el buzón primero"}>
             {ocupado === "buzon" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MailCheck className="h-4 w-4" />} {ocupado === "buzon" ? "Revisando el correo…" : "Revisar correo"}
-          </button>
-          <button className="btn-secundario" disabled={!!ocupado} onClick={() => input.current?.click()}>
+          </button>}
+          <button className="btn-secundario" disabled={!!ocupado} onClick={() => input.current?.click()}
+            title={dian ? "Para unas pocas facturas sin pasar por el Excel de la DIAN (zip, XML o PDF)" : "Facturas que no llegaron al correo (zip, XML o PDF)"}>
             {ocupado === "cargar" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Cargar facturas
           </button>
           <input ref={input} type="file" multiple accept=".zip,.xml,.pdf" className="hidden" onChange={(e) => { subir(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
         </div>
       )}>Facturas recibidas</Titulo>
 
-      {b && (
+      {resumen && dian && (
+        <p className="-mt-4 text-sm text-slate-500">
+          Las facturas se cargan con el <b>Excel de documentos recibidos de la DIAN</b>: cada una queda con una línea por el valor sin IVA y el
+          producto que se ha usado con el proveedor en World Office. «Cargar facturas» es para unas pocas, sin pasar por la DIAN. El Excel no se guarda.
+          {!resumen.productos_proveedor && <> Cargue los <Link className="text-marca-700 underline" href="/contabilidad/configuracion">productos por proveedor</Link> para que cada factura quede con su producto.</>}
+        </p>
+      )}
+      {b && !dian && (
         <p className="-mt-4 text-sm text-slate-500">
           {b.correo ? <>Buzón <b>{b.correo}</b> · última revisión {fechaHora(b.ultima_lectura)} · el correo se revisa con el botón «Revisar correo»</>
             : <>El buzón de Gmail no está configurado: <Link className="text-marca-700 underline" href="/contabilidad/configuracion">configúrelo aquí</Link>. Mientras tanto puede cargar las facturas a mano.</>}
           {!resumen?.ia && " · La IA no está configurada: las cuentas se proponen solo con lo usado antes con cada proveedor."}
         </p>
       )}
-      {b?.ultimo_error && <Alerta>Última revisión del correo: {b.ultimo_error}</Alerta>}
+      {b?.ultimo_error && !dian && <Alerta>Última revisión del correo: {b.ultimo_error}</Alerta>}
       {resumen && !resumen.productos && <Alerta tipo="info">Cargue el catálogo de cuentas de World Office en Configuración para que la IA proponga la cuenta de cada producto.</Alerta>}
       {msg && <Alerta tipo={msg.tipo}>{msg.texto}</Alerta>}
 

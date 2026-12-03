@@ -144,10 +144,12 @@ def test_auditoria_registra_login(admin, db):
 
 
 def test_portal_muestra_apps_segun_permisos(admin):
-    # El portal muestra los desarrollos de la empresa elegida (por defecto la primera: SERA)
+    # El portal muestra los desarrollos de la empresa elegida (por defecto la primera por nombre: Integrar)
     me = admin.get("/api/auth/me").json()["data"]
-    assert [(e["codigo"], e["apps"]) for e in me["empresas"]] == [("sera", ["liquidador"]), ("servigpoder", ["capacidad", "costeo", "nomina", "planos", "reporte", "siesa"]), ("speed", ["contabilidad", "speed"])]
-    assert me["empresa_actual"] == "sera"
+    assert [(e["codigo"], e["apps"]) for e in me["empresas"]] == [("integrar", ["contabilidad"]), ("sera", ["liquidador"]), ("servigpoder", ["capacidad", "costeo", "nomina", "planos", "reporte", "siesa"]), ("speed", ["contabilidad", "speed"])]
+    assert me["empresa_actual"] == "integrar"
+    assert [a["codigo"] for a in admin.get("/api/plataforma/apps").json()["data"]] == ["contabilidad"]
+    assert admin.post("/api/plataforma/empresa", json={"codigo": "sera"}).status_code == 200
     assert [a["codigo"] for a in admin.get("/api/plataforma/apps").json()["data"]] == ["liquidador"]
     assert admin.post("/api/plataforma/empresa", json={"codigo": "servigpoder"}).status_code == 200
     apps = admin.get("/api/plataforma/apps").json()["data"]

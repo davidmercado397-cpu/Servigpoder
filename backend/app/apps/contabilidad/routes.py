@@ -15,7 +15,7 @@ from app.apps.contabilidad.models import (
     APARTE, CONTABILIZADA, DESCARTADA, ESTADOS, LISTA, PENDIENTE, CtbCentroCostos, CtbCorreo, CtbFactura, CtbPlano,
     CtbProducto, CtbProductoProveedor, CtbRegla, CtbTercero,
 )
-from app.apps.contabilidad.services import buzon, ia_contable, servicio
+from app.apps.contabilidad.services import buzon, dian_excel, ia_contable, servicio
 from app.core import ia, vectores
 from app.core.archivos import leer_xlsx
 from app.core.auditoria import auditar
@@ -81,7 +81,7 @@ def _fac(db: DbSession, factura_id: int) -> CtbFactura:
 def resumen(db: DbSession, _=Depends(require(VER))):
     c = servicio.config(db)
     ia.cargar(db)
-    return ok({"conteos": servicio.conteos(db), "buzon": {"correo": c.correo, "clave_guardada": bool(c.clave_cifrada),
+    return ok({"conteos": servicio.conteos(db), "fuente": c.fuente, "buzon": {"correo": c.correo, "clave_guardada": bool(c.clave_cifrada),
                                                          "ultima_lectura": c.ultima_lectura.isoformat() if c.ultima_lectura else None,
                                                          "ultimo_error": c.ultimo_error},
                "ia": ia.configurada(), "productos": db.query(CtbProducto).count(), "terceros": db.query(CtbTercero).count(),
@@ -207,7 +207,7 @@ def proponer(factura_id: int, db: DbSession, _=Depends(require(REVISAR))):
     return ok(_factura(f, True))
 
 
-@router.post("/cargar", response_model=ApiResponse[dict], dependencies=[Depends(limitar("ctb_cargar", 10, 60))])
+@router.post("/cargar", response_model=ApiResponse[dict], dependencies=[Depends(limitar("ctb_cargar", 30, 60))])
 async def cargar(request: Request, db: DbSession, archivos: list[UploadFile] = File(...), actual: Usuario = Depends(require(REVISAR))):
     """Facturas cargadas a mano (zip, XML o PDF), por si no llegaron al buzón. Se leen en memoria y se descartan."""
     if not 1 <= len(archivos) <= MAX_ARCHIVOS:
@@ -225,13 +225,44 @@ async def cargar(request: Request, db: DbSession, archivos: list[UploadFile] = F
 
     def procesar():
         ia.cargar(db)
-        return servicio.procesar_archivos(db, leidos, origen="carga")
+        origen = "dian" if servicio.config(db).fuente == "dian" else "carga"
+        # Cada zip es una factura (así un PDF suelto de un zip sin XML también se lee); lo demás va junto (XML + PDF)
+        zips = [x for x in leidos if x[0].lower().endswith(".zip")]
+        sueltos = [x for x in leidos if not x[0].lower().endswith(".zip")]
+        total = servicio.Resultado()
+        for grupo in [[z] for z in zips] + ([sueltos] if sueltos else []):
+            r = servicio.procesar_archivos(db, grupo, origen=origen)
+            total.nuevas += r.nuevas
+            total.duplicadas += r.duplicadas
+            total.errores += r.errores
+        return total
 
     res = await run_in_threadpool(procesar)
     del leidos
     auditar(db, request, "ctb_facturas_cargadas", actual.id, nuevas=len(res.nuevas), resultado=res.texto()[:300])
     db.commit()
     return ok({"nuevas": [_factura(f) for f in res.nuevas], "duplicadas": res.duplicadas, "errores": res.errores, "resultado": res.texto()})
+
+
+@router.post("/dian/importar", response_model=ApiResponse[dict], dependencies=[Depends(limitar("ctb_cargar", 30, 60))])
+async def importar_dian(request: Request, db: DbSession, archivo: UploadFile = File(...), actual: Usuario = Depends(require(REVISAR))):
+    """Excel de documentos recibidos de la DIAN: cada factura queda con una línea (el valor sin IVA) y el producto que se ha
+    usado con el proveedor en World Office. El archivo se lee en memoria y se descarta."""
+    contenido = await leer_xlsx(archivo)
+    try:
+        facturas, avisos, ignoradas = dian_excel.leer(contenido)
+    except dian_excel.ExcelDianInvalido as e:
+        raise ApiError(422, str(e)) from e
+    finally:
+        del contenido
+    if not facturas:
+        raise ApiError(422, "El Excel no trae facturas recibidas")
+    res = servicio.registrar_dian(db, facturas, avisos)
+    auditar(db, request, "ctb_dian_importado", actual.id, facturas=len(facturas), nuevas=len(res.nuevas), ya=len(res.duplicadas))
+    db.commit()
+    texto = res.texto() + (f"; {ignoradas} fila(s) ignorada(s) (emitidas o eventos)" if ignoradas else "")
+    return ok({"nuevas": len(res.nuevas), "duplicadas": res.duplicadas, "ignoradas": ignoradas, "resultado": texto,
+               "sin_producto": sum(1 for f in res.nuevas if any(not x.producto for x in f.lineas))})
 
 
 # --- Plano --------------------------------------------------------------------------------------------
@@ -304,6 +335,8 @@ def contabilizar(plano_id: int, data: ContabilizarIn, request: Request, db: DbSe
 @router.post("/buzon/leer", response_model=ApiResponse[dict], dependencies=[Depends(limitar("ctb_buzon", 6, 60))])
 async def leer_buzon(request: Request, db: DbSession, actual: Usuario = Depends(require(REVISAR))):
     """Revisa el correo: la única forma de leer el buzón (no hay revisión automática; la ejecuta el usuario)."""
+    if servicio.config(db).fuente == "dian":
+        raise ApiError(409, "En esta empresa las facturas se cargan desde la DIAN, no desde el correo")
     try:
         registros = await run_in_threadpool(buzon.leer, db)
     except buzon.ErrorBuzon as e:
@@ -328,7 +361,7 @@ def _config_out(db: DbSession) -> dict:
     c = servicio.config(db)
     ia.cargar(db)
     return {"correo": c.correo, "clave_guardada": bool(c.clave_cifrada), "carpeta": c.carpeta,
-            "modelo": c.modelo, "modelo_general": ia.ajustes().modelo, "ia": ia.configurada(),
+            "modelo": c.modelo, "modelo_general": ia.ajustes().modelo, "ia": ia.configurada(), "fuente": c.fuente,
             "ultima_lectura": c.ultima_lectura.isoformat() if c.ultima_lectura else None, "ultimo_error": c.ultimo_error,
             "empresa_nombre": c.empresa_nombre, "empresa_nit": c.empresa_nit, "tipo_documento": c.tipo_documento,
             "prefijo": c.prefijo, "tipo_documento_ds": c.tipo_documento_ds, "prefijo_ds": c.prefijo_ds,
@@ -344,6 +377,7 @@ class ConfigIn(BaseModel):
     correo: str = Field(default="", max_length=160, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
     clave: str = Field(default="", max_length=100)  # contraseña de aplicación de Gmail; vacía = se conserva
     carpeta: str = Field(default="INBOX", min_length=1, max_length=80)
+    fuente: str = Field(default="correo", pattern=r"^(correo|dian)$")  # de dónde llegan las facturas
     # Modelo de OpenRouter para este desarrollo (vacío = el general de la plataforma)
     modelo: str = Field(default="", max_length=150, pattern=r"^$|^[A-Za-z0-9._\-]+/[A-Za-z0-9._:\-]+$")
     empresa_nombre: str = Field(min_length=2, max_length=160)
@@ -362,7 +396,7 @@ class ConfigIn(BaseModel):
 @router.put("/config", response_model=ApiResponse[dict])
 def guardar_config(data: ConfigIn, request: Request, db: DbSession, actual: Usuario = Depends(require(CONFIGURAR))):
     c = servicio.config(db)
-    for k in ("correo", "carpeta", "modelo", "empresa_nombre", "tipo_documento", "prefijo", "tipo_documento_ds", "prefijo_ds",
+    for k in ("correo", "carpeta", "fuente", "modelo", "empresa_nombre", "tipo_documento", "prefijo", "tipo_documento_ds", "prefijo_ds",
               "ultimo_fc", "ultimo_ds", "bodega", "unidad"):
         v = getattr(data, k)
         setattr(c, k, v.strip() if isinstance(v, str) else v)

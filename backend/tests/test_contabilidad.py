@@ -236,7 +236,7 @@ def test_la_ia_propone_cuenta_y_centro(speed, monkeypatch):
     d = speed.get(f"{API}/facturas/{f['id']}").json()["data"]
     assert d["nota"] == "COMPRA DE VUELO" and d["lineas"][0]["producto"] == "515515" and d["lineas"][0]["centro_costos"] == "Administracion"
     # Lo que no está en los catálogos no se acepta
-    assert d["lineas"][1]["producto"] == "" and d["lineas"][1]["centro_costos"] == ""
+    assert d["lineas"][1]["producto"] == "" and d["lineas"][1]["centro_costos"] == "Administracion"  # el centro por defecto
     assert any("cargo de la agencia" in a for a in d["avisos"])
     assert "515515 PASAJES AEREOS" in pedidos[0]["messages"][0]["content"] and pedidos[0]["model"] == "google/gemini-3.8-flash"
 

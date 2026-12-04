@@ -85,7 +85,10 @@ class CtbFactura(BaseEmpresa):
     subtotal: Mapped[float] = mapped_column(Numeric(16, 2), default=0)
     iva: Mapped[float] = mapped_column(Numeric(16, 2), default=0)
     total: Mapped[float] = mapped_column(Numeric(16, 2), default=0)
-    retenciones: Mapped[dict] = mapped_column(JSON, default=dict)  # informativo: rete fuente, IVA, ICA
+    retenciones: Mapped[dict] = mapped_column(JSON, default=dict)  # las que trae el documento: rete fuente, IVA, ICA
+    # Informativo (no va en el plano): las retenciones que contabilidad dice que van, las del documento y las que pone a mano.
+    # [{"tipo": "rete_fuente", "valor": 4000, "va": true, "origen": "factura|manual", "concepto": "…"}]. None = sin revisar
+    retenciones_detalle: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Para el plano: nota del encabezado (la propone la IA) y avisos de la lectura
     nota: Mapped[str] = mapped_column(String(300), default="")
     avisos: Mapped[list] = mapped_column(JSON, default=list)

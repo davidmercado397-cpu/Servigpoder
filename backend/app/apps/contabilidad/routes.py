@@ -62,7 +62,10 @@ def _factura(f: CtbFactura, completa: bool = False) -> dict:
            "creado_en": f.creado_en.isoformat() if f.creado_en else None, "lineas": len(f.lineas)}
     if completa:
         aj = servicio.ajustar_negativos(f)
-        out.update(cufe=f.cufe, forma_pago=f.forma_pago, moneda=f.moneda, retenciones=f.retenciones or {},
+        rete = servicio.retenciones(f)
+        van = round(sum(float(r["valor"]) for r in rete if r.get("va")), 2)
+        out.update(cufe=f.cufe, forma_pago=f.forma_pago, moneda=f.moneda, retenciones=rete,
+                   total_retenciones=van, neto_pagar=round(float(f.total) - van, 2),
                    lineas=[{**_linea(x), "valor_plano": aj.valor_unitario.get(x.id)} for x in f.lineas],
                    ajuste_negativos=aj.detalle)
     return out
@@ -117,8 +120,18 @@ class LineaIn(BaseModel):
     excluida: bool | None = None  # True = no va en el plano (None = no cambia)
 
 
+class RetencionIn(BaseModel):
+    tipo: str = Field(pattern=r"^(rete_fuente|rete_iva|rete_ica|otra)$")
+    valor: float = Field(ge=0, le=1e13)
+    va: bool = True
+    origen: str = Field(default="manual", pattern=r"^(factura|manual)$")
+    concepto: str = Field(default="", max_length=120)
+
+
 class FacturaIn(BaseModel):
     nota: str = Field(default="", max_length=300)
+    fecha_vencimiento: date | None = None  # None = no cambia
+    retenciones: list[RetencionIn] | None = Field(default=None, max_length=20)  # informativo; None = no cambia
     lineas: list[LineaIn] = Field(default_factory=list, max_length=500)
     lista: bool = False  # revisada: sale en el próximo plano
     cuenta_cobro: bool | None = None  # None = no cambia
@@ -148,6 +161,12 @@ def guardar(factura_id: int, data: FacturaIn, request: Request, db: DbSession, a
             rg.corregida = (rg.corregida or 0) + 1
         f.reglas_aplicadas = []
     f.nota = data.nota.strip()
+    if data.fecha_vencimiento is not None:
+        if f.fecha_emision and data.fecha_vencimiento < f.fecha_emision:
+            raise ApiError(422, "La fecha de vencimiento no puede ser anterior a la de emisión")
+        f.fecha_vencimiento = data.fecha_vencimiento
+    if data.retenciones is not None:
+        f.retenciones_detalle = [{**r.model_dump(), "valor": round(r.valor, 2), "concepto": r.concepto.strip()} for r in data.retenciones]
     if data.cuenta_cobro is not None:
         f.cuenta_cobro = data.cuenta_cobro
     if data.lista:

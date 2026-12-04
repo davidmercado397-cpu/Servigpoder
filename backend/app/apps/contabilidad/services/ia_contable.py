@@ -4,7 +4,8 @@ facturas que llegan solo en PDF o escaneadas (sin XML). Los documentos no se gua
 import base64
 import json
 import logging
-from datetime import date
+import re
+from datetime import date, timedelta
 
 from app.apps.contabilidad.services.dian import Factura, FacturaInvalida, Linea, solo_nit
 from app.core import ia
@@ -49,10 +50,17 @@ corrección sin perder lo que ya decía) y en "actualiza" su número; si no, "ac
 INSTRUCCIONES_LEER = """Lees una factura electrónica colombiana (PDF o imagen) y devuelves sus datos EXACTOS como aparecen.
 No inventes: si un dato no aparece, null. Valores como números (sin $ ni puntos de miles; decimales con punto).
 "es_cuenta_de_cobro": true si el documento está titulado «Cuenta de cobro» (no factura electrónica); si no, false.
+Fechas siempre en formato AAAA-MM-DD (convierte «23/12/2026» o «23-dic-2026» a «2026-12-23»).
+"fecha_vencimiento": búscala como «Fecha de vencimiento», «Vence», «Fecha límite de pago», «Fecha de pago» o «Vencimiento».
+Si no hay fecha pero sí un plazo («crédito 30 días», «plazo 30 días», «30 días»), pon null en la fecha y el número de días en
+"plazo_dias"; si no, "plazo_dias": null.
+"retenciones": las retenciones que la factura muestra (retención en la fuente / retefuente, rete IVA, rete ICA), en pesos; 0 si
+no aparecen.
 Responde SOLO un JSON:
 {"es_cuenta_de_cobro": false, "cufe": "…", "tipo": "factura|nota_credito|nota_debito", "prefijo": "…", "numero": "…", "fecha_emision": "AAAA-MM-DD",
- "fecha_vencimiento": "AAAA-MM-DD", "forma_pago": "Contado|Credito", "emisor_nit": "sin DV", "emisor_dv": "…",
+ "fecha_vencimiento": "AAAA-MM-DD", "plazo_dias": null, "forma_pago": "Contado|Credito", "emisor_nit": "sin DV", "emisor_dv": "…",
  "emisor_nombre": "…", "comprador_nit": "sin DV", "comprador_nombre": "…", "subtotal": 0, "iva": 0, "total": 0,
+ "retenciones": {"rete_fuente": 0, "rete_iva": 0, "rete_ica": 0},
  "lineas": [{"codigo": "…", "descripcion": "…", "cantidad": 1, "valor_unitario": 0, "subtotal": 0, "iva_pct": 19, "iva_valor": 0}]}"""
 
 
@@ -139,11 +147,29 @@ def _n(v) -> float:
         return 0.0
 
 
+MESES = {m: i for i, m in enumerate(["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"], start=1)}
+
+
 def _fecha(v) -> date | None:
+    """AAAA-MM-DD; también lo que a veces devuelve la IA: 23/12/2026, 23-12-2026, 2026/12/23, 23-dic-2026, 23 de diciembre de 2026."""
+    t = str(v or "").strip().lower()
+    if not t or t in ("null", "none"):
+        return None
     try:
-        return date.fromisoformat(str(v)[:10]) if v else None
+        return date.fromisoformat(t[:10])
+    except ValueError:
+        pass
+    try:
+        if m := re.match(r"^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})", t):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := re.match(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", t):  # en Colombia: día/mes/año
+            return date(int(m[3]), int(m[2]), int(m[1]))
+        if m := re.match(r"^(\d{1,2})(?:\s+de\s+|[\s/.-]+)([a-záéíóú]{3})[a-záéíóú]*\.?(?:\s+de\s+|[\s/.-]+)(\d{2,4})", t):
+            anio = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
+            return date(anio, MESES[m[2][:3]], int(m[1])) if m[2][:3] in MESES else None
     except ValueError:
         return None
+    return None
 
 
 def leer_pdf(nombre: str, contenido: bytes, modelo: str = "") -> Factura:
@@ -162,14 +188,21 @@ def leer_pdf(nombre: str, contenido: bytes, modelo: str = "") -> Factura:
     if not lineas or not d.get("emisor_nit"):
         raise FacturaInvalida(f"La IA no encontró una factura en «{nombre}»")
     numero = str(d.get("numero") or "")
+    emision = _fecha(d.get("fecha_emision"))
+    vence = _fecha(d.get("fecha_vencimiento"))
+    plazo = int(_n(d.get("plazo_dias")))
+    if vence is None and emision and 0 < plazo <= 365:
+        vence = emision + timedelta(days=plazo)
+    rete = d.get("retenciones") if isinstance(d.get("retenciones"), dict) else {}
+    retenciones = {k: round(abs(_n(rete.get(k))), 2) for k in ("rete_fuente", "rete_iva", "rete_ica") if _n(rete.get(k))}
     return Factura(
         cufe=str(d.get("cufe") or "").strip() or f"{solo_nit(str(d.get('emisor_nit')))}-{d.get('prefijo') or ''}{numero}",
         tipo=d.get("tipo") if d.get("tipo") in ("factura", "nota_credito", "nota_debito") else "factura",
-        prefijo=str(d.get("prefijo") or "")[:20], numero=numero[:40], fecha_emision=_fecha(d.get("fecha_emision")),
-        fecha_vencimiento=_fecha(d.get("fecha_vencimiento")) or _fecha(d.get("fecha_emision")),
+        prefijo=str(d.get("prefijo") or "")[:20], numero=numero[:40], fecha_emision=emision,
+        fecha_vencimiento=vence,  # None si no aparece: al registrarla se pone la de emisión y se avisa
         forma_pago="Credito" if str(d.get("forma_pago") or "").lower().startswith("cr") else "Contado", moneda="COP",
         emisor_nit=solo_nit(str(d.get("emisor_nit"))), emisor_dv=str(d.get("emisor_dv") or "")[:2],
         emisor_nombre=str(d.get("emisor_nombre") or "")[:200], comprador_nit=solo_nit(str(d.get("comprador_nit") or "")),
         comprador_nombre=str(d.get("comprador_nombre") or "")[:200], subtotal=_n(d.get("subtotal")), iva=_n(d.get("iva")),
-        total=_n(d.get("total")), lineas=lineas, cuenta_cobro=d.get("es_cuenta_de_cobro") is True,
+        total=_n(d.get("total")), retenciones=retenciones, lineas=lineas, cuenta_cobro=d.get("es_cuenta_de_cobro") is True,
     )

@@ -43,7 +43,10 @@ export type Factura = {
 };
 /** Con qué producto se ha registrado el proveedor en World Office (informe «Compras por Producto y Proveedor») */
 export type OpcionProveedor = { producto: string; nombre: string; compras: number; ultima_fecha: string | null; ultimo_precio: number };
-export type FacturaCompleta = Omit<Factura, "lineas"> & { cufe: string; forma_pago: string; moneda: string; retenciones: Record<string, number>; lineas: Linea[];
+/** Informativo: no va en el plano. origen factura = la trae el documento; manual = la puso contabilidad */
+export type Retencion = { tipo: "rete_fuente" | "rete_iva" | "rete_ica" | "otra"; valor: number; va: boolean; origen: "factura" | "manual"; concepto: string };
+export type FacturaCompleta = Omit<Factura, "lineas"> & { cufe: string; forma_pago: string; moneda: string; lineas: Linea[];
+  retenciones: Retencion[]; total_retenciones: number; neto_pagar: number;
   opciones_proveedor?: OpcionProveedor[];
   /** Cómo se restaron los valores negativos de los otros productos */
   ajuste_negativos?: string[] };

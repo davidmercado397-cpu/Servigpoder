@@ -1,16 +1,17 @@
 "use client";
 
-import { ArrowLeft, Ban, CheckCircle2, Loader2, RotateCcw, Save, Sparkles, Undo2, X } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Loader2, Plus, RotateCcw, Save, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AprenderCorrecciones } from "@/components/aprender-regla";
 import { Alerta } from "@/components/ui";
 import { api, mensajeError } from "@/lib/api";
-import { fecha, plata, type Centro, type Correccion, type FacturaCompleta, type Producto } from "@/lib/contabilidad";
+import { fecha, plata, type Centro, type Correccion, type FacturaCompleta, type Producto, type Retencion } from "@/lib/contabilidad";
 import { usePermiso } from "@/lib/sesion";
 
-const RETENCION: Record<string, string> = { rete_fuente: "Rete fuente", rete_iva: "Rete IVA", rete_ica: "Rete ICA", otra: "Otra retención" };
+const RETENCION: Record<Retencion["tipo"], string> = { rete_fuente: "Rete fuente", rete_iva: "Rete IVA", rete_ica: "Rete ICA", otra: "Otra retención" };
+const NUEVA: Retencion = { tipo: "rete_fuente", valor: 0, va: true, origen: "manual", concepto: "" };
 
 export default function DetalleFactura() {
   const { id } = useParams<{ id: string }>();
@@ -21,6 +22,7 @@ export default function DetalleFactura() {
   const [ocupado, setOcupado] = useState("");
   const [correcciones, setCorrecciones] = useState<Correccion[]>([]);
   const [msg, setMsg] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [nueva, setNueva] = useState<Retencion & { pct: string }>({ ...NUEVA, pct: "" });
 
   useEffect(() => {
     api<FacturaCompleta>(`/contabilidad/facturas/${id}`).then(setF).catch((e) => setMsg({ tipo: "error", texto: mensajeError(e) }));
@@ -31,13 +33,24 @@ export default function DetalleFactura() {
   if (!f) return msg ? <Alerta>{msg.texto}</Alerta> : <p className="text-sm text-slate-500">Cargando…</p>;
   const editable = revisar && (f.estado === "pendiente" || f.estado === "lista" || f.estado === "aparte");
   const setLinea = (i: number, x: Partial<FacturaCompleta["lineas"][number]>) => setF({ ...f, lineas: f.lineas.map((l, j) => (j === i ? { ...l, ...x } : l)) });
+  // Retenciones: informativo (no van en el plano). Lo que van se resta del total para ver el neto a pagar
+  const setRetenciones = (retenciones: Retencion[]) => {
+    const van = retenciones.reduce((s, r) => s + (r.va ? r.valor : 0), 0);
+    setF({ ...f, retenciones, total_retenciones: van, neto_pagar: f.total - van });
+  };
+  const baseRetencion = (tipo: Retencion["tipo"]) => (tipo === "rete_iva" ? f.iva : f.subtotal);
+  function agregarRetencion() {
+    if (!(nueva.valor > 0)) return;
+    setRetenciones([...f!.retenciones, { tipo: nueva.tipo, valor: Math.round(nueva.valor * 100) / 100, va: true, origen: "manual", concepto: nueva.concepto.trim() }]);
+    setNueva({ ...NUEVA, pct: "" });
+  }
 
   async function guardar(lista: boolean) {
     setMsg(null);
     setOcupado(lista ? "lista" : "guardar");
     try {
       const r = await api<FacturaCompleta & { correcciones?: Correccion[] }>(`/contabilidad/facturas/${f!.id}`, { method: "PUT", json: {
-        nota: f!.nota, lista, cuenta_cobro: f!.cuenta_cobro, lineas: f!.lineas.map((l) => ({ id: l.id, producto: l.producto, centro_costos: l.centro_costos, nota: l.nota, excluida: !!l.excluida })) } });
+        nota: f!.nota, lista, cuenta_cobro: f!.cuenta_cobro, fecha_vencimiento: f!.fecha_vencimiento || null, retenciones: f!.retenciones, lineas: f!.lineas.map((l) => ({ id: l.id, producto: l.producto, centro_costos: l.centro_costos, nota: l.nota, excluida: !!l.excluida })) } });
       setF(r);
       // Si cambió cuentas que propuso el agente, se le ofrece que las aprenda
       if (r.correcciones?.length) setCorrecciones(r.correcciones);
@@ -61,7 +74,7 @@ export default function DetalleFactura() {
           <p className="text-sm text-slate-500">{f.emisor_nombre} · NIT {f.emisor_nit}{f.emisor_dv ? `-${f.emisor_dv}` : ""} · emitida {fecha(f.fecha_emision)}
             · vence {fecha(f.fecha_vencimiento)} · {f.forma_pago}</p>
           <p className="text-xs text-slate-400">Comprador: {f.comprador_nombre} (NIT {f.comprador_nit}) · {f.origen === "correo" ? `correo de ${f.correo_de}` : "cargada a mano"}
-            · leída {f.leida_con === "ia" ? "por la IA desde el PDF" : "del XML de la DIAN"} · CUFE {f.cufe.slice(0, 24)}…</p>
+            · leída {f.leida_con === "ia" ? "por la IA desde el PDF" : f.leida_con === "dian" ? "del Excel de la DIAN" : "del XML de la DIAN"} · CUFE {f.cufe.slice(0, 24)}…</p>
         </div>
         <span className="mt-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium">{f.estado}{f.documento_numero ? ` · ${f.documento_numero}` : ""}</span>
         {editable && (
@@ -93,6 +106,9 @@ export default function DetalleFactura() {
             <input type="checkbox" disabled={!editable} checked={f.cuenta_cobro} onChange={(e) => setF({ ...f, cuenta_cobro: e.target.checked })} />
             Es cuenta de cobro (en el plano: FC / DSS)
           </label>
+          <div><label className="label" title="Va en el plano (Detalle: Vencimiento)">Fecha de vencimiento</label>
+            <input type="date" className="input w-44" disabled={!editable} min={f.fecha_emision ?? undefined} value={f.fecha_vencimiento ?? ""}
+              onChange={(e) => setF({ ...f, fecha_vencimiento: e.target.value || null })} /></div>
         </div>
         <div className="overflow-x-auto">
           <table className="tabla text-sm">
@@ -163,9 +179,61 @@ export default function DetalleFactura() {
         <div className="flex flex-wrap justify-end gap-6 border-t border-slate-100 pt-3 text-sm">
           <span>Subtotal <b className="tabular-nums">{plata(f.subtotal)}</b></span>
           <span>IVA <b className="tabular-nums">{plata(f.iva)}</b></span>
-          {Object.entries(f.retenciones).map(([k, v]) => v ? <span key={k}>{RETENCION[k] ?? k} <b className="tabular-nums">{plata(v)}</b></span> : null)}
           <span>Total <b className="tabular-nums">{plata(f.total)}</b></span>
         </div>
+      </section>
+
+      <section className="tarjeta space-y-3 p-4">
+        <div>
+          <h2 className="font-semibold text-slate-800">Retenciones</h2>
+          <p className="text-xs text-slate-500">Informativo: las retenciones no van en el plano. Marque las que van y agregue a mano las que falten.</p>
+        </div>
+        {f.retenciones.length === 0 ? <p className="text-sm text-slate-500">La factura no trae retenciones.</p> : (
+          <table className="tabla text-sm">
+            <thead><tr><th>Va</th><th>Retención</th><th>Concepto</th><th className="text-right">Valor</th><th>Origen</th><th /></tr></thead>
+            <tbody>
+              {f.retenciones.map((r, i) => (
+                <tr key={i} className={r.va ? "" : "text-slate-400"}>
+                  <td><input type="checkbox" disabled={!editable} checked={r.va} title={r.va ? "Sí va" : "No va"}
+                    onChange={(e) => setRetenciones(f.retenciones.map((x, j) => (j === i ? { ...x, va: e.target.checked } : x)))} /></td>
+                  <td>{RETENCION[r.tipo] ?? r.tipo}</td>
+                  <td className="text-xs">{r.concepto || "—"}</td>
+                  <td className={`text-right tabular-nums ${r.va ? "" : "line-through"}`}>{plata(r.valor)}</td>
+                  <td className="text-xs">{r.origen === "factura" ? "La trae la factura" : "Manual"}</td>
+                  <td>{editable && r.origen === "manual" && <button className="text-slate-400 hover:text-red-600" title="Quitar esta retención"
+                    onClick={() => setRetenciones(f.retenciones.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {editable && (
+          <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <div><label className="label">Retención</label>
+              <select className="input w-40" value={nueva.tipo} onChange={(e) => {
+                const tipo = e.target.value as Retencion["tipo"];
+                const pct = parseFloat(nueva.pct.replace(",", "."));
+                setNueva({ ...nueva, tipo, valor: pct > 0 ? Math.round(baseRetencion(tipo) * pct) / 100 : nueva.valor });
+              }}>
+                {(Object.keys(RETENCION) as Retencion["tipo"][]).map((k) => <option key={k} value={k}>{RETENCION[k]}</option>)}
+              </select></div>
+            <div><label className="label">Concepto</label>
+              <input className="input w-48" maxLength={120} value={nueva.concepto} onChange={(e) => setNueva({ ...nueva, concepto: e.target.value })} placeholder="Ej.: servicios 4 %" /></div>
+            <div><label className="label" title={`Sobre ${nueva.tipo === "rete_iva" ? "el IVA" : "el subtotal"}: ${plata(baseRetencion(nueva.tipo))}`}>% (opcional)</label>
+              <input className="input w-20" inputMode="decimal" value={nueva.pct} onChange={(e) => {
+                const pct = parseFloat(e.target.value.replace(",", "."));
+                setNueva({ ...nueva, pct: e.target.value, valor: pct > 0 ? Math.round(baseRetencion(nueva.tipo) * pct) / 100 : nueva.valor });
+              }} placeholder="4" /></div>
+            <div><label className="label">Valor</label>
+              <input className="input w-36" type="number" min={0} step="0.01" value={nueva.valor || ""} onChange={(e) => setNueva({ ...nueva, valor: parseFloat(e.target.value) || 0 })} /></div>
+            <button className="btn-secundario" disabled={!(nueva.valor > 0)} onClick={agregarRetencion}><Plus className="h-4 w-4" /> Agregar</button>
+          </div>
+        )}
+        <div className="flex flex-wrap justify-end gap-6 border-t border-slate-100 pt-3 text-sm">
+          <span>Retenciones que van <b className="tabular-nums">{plata(f.total_retenciones)}</b></span>
+          <span>Neto a pagar <b className="tabular-nums">{plata(f.neto_pagar)}</b></span>
+        </div>
+        {editable && <p className="text-xs text-slate-400">Los cambios de las retenciones y del vencimiento se guardan con «Guardar».</p>}
       </section>
       {f.faltantes.length > 0 && editable && <p className="text-sm text-amber-800">Para el plano falta: {f.faltantes.join("; ")}.</p>}
       {correcciones.length > 0 && <AprenderCorrecciones facturaId={f.id} correcciones={correcciones} productos={productos} onCerrar={() => setCorrecciones([])} />}

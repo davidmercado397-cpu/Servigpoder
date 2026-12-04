@@ -20,7 +20,10 @@ from app.apps.contabilidad.services import dian, ia_contable, plano
 from app.core import ia, vectores
 
 log = logging.getLogger("app.contabilidad")
-CENTROS_INICIALES = ["Administracion"]
+# Centros de costos de World Office (nombre, código), los mismos en Speed e Integrar (2026-12-04)
+CENTROS_INICIALES = [("Administracion", "4"), ("Produccion", "3"), ("Ventas", "2")]
+CENTRO_POR_DEFECTO = "Administracion"
+RETENCIONES = ("rete_fuente", "rete_iva", "rete_ica", "otra")
 
 
 # Datos iniciales de la configuración por empresa (código de la empresa). Speed usa los de la tabla.
@@ -42,8 +45,8 @@ def sembrar(db: Session) -> None:
     if db.get(CtbConfig, 1) is None:
         db.add(CtbConfig(id=1, **DATOS_EMPRESA.get(empresa_de_la_sesion(db), {})))
     if db.scalar(select(CtbCentroCostos.id).limit(1)) is None:
-        for nombre in CENTROS_INICIALES:
-            db.add(CtbCentroCostos(nombre=nombre))
+        for nombre, codigo in CENTROS_INICIALES:
+            db.add(CtbCentroCostos(nombre=nombre, codigo=codigo))
     db.flush()
 
 
@@ -92,6 +95,11 @@ def registrar(db: Session, f: dian.Factura, *, leida_con: str = "xml", origen: s
         estado, motivo = APARTE, f"La factura es a nombre de {f.comprador_nombre or 'otro comprador'} (NIT {f.comprador_nit or 'sin NIT'})"
     if leida_con == "ia":
         avisos.append("Leída por la IA desde el PDF (no vino el XML): verifique los valores con la factura")
+    if f.fecha_vencimiento is None:
+        f.fecha_vencimiento = f.fecha_emision
+        if leida_con == "ia" or f.forma_pago == "Credito":
+            avisos.append("La factura no trae la fecha de vencimiento" + (" (el Excel de la DIAN no la tiene)" if leida_con == "dian" else "")
+                          + ": se puso la de emisión. Corríjala si es a crédito")
     f.prefijo, f.numero = dian.limpiar_numero(f.prefijo, f.numero)
     # Valores negativos: los mínimos (ajustes al peso de hasta $200) quedan fuera del plano solos; los demás no se pueden
     # llevar negativos: se avisa para quitarlos del plano o revisarlos
@@ -112,7 +120,7 @@ def registrar(db: Session, f: dian.Factura, *, leida_con: str = "xml", origen: s
         prefijo=f.prefijo, numero=f.numero, fecha_emision=f.fecha_emision, fecha_vencimiento=f.fecha_vencimiento,
         forma_pago=f.forma_pago, moneda=f.moneda, emisor_nit=f.emisor_nit, emisor_dv=f.emisor_dv, emisor_nombre=f.emisor_nombre,
         comprador_nit=f.comprador_nit, comprador_nombre=f.comprador_nombre, subtotal=f.subtotal, iva=f.iva, total=f.total,
-        retenciones=f.retenciones, avisos=avisos,
+        retenciones=f.retenciones, retenciones_detalle=retenciones_del_documento(f.retenciones), avisos=avisos,
         lineas=[CtbLinea(orden=x.orden, codigo_proveedor=x.codigo_proveedor, descripcion=x.descripcion, cantidad=x.cantidad,
                          valor_unitario=x.valor_unitario, subtotal=x.subtotal, iva_pct=x.iva_pct, iva_valor=x.iva_valor,
                          excluida=x.orden in excluir)
@@ -123,6 +131,16 @@ def registrar(db: Session, f: dian.Factura, *, leida_con: str = "xml", origen: s
     if proponer:
         proponer_contabilizacion(db, fac)
     return fac
+
+
+def retenciones_del_documento(retenciones: dict | None) -> list[dict]:
+    return [{"tipo": k if k in RETENCIONES else "otra", "valor": round(float(v), 2), "va": True, "origen": "factura", "concepto": ""}
+            for k, v in (retenciones or {}).items() if v]
+
+
+def retenciones(fac: CtbFactura) -> list[dict]:
+    """Las retenciones de la factura (informativo, no van en el plano): las revisadas o, si no, las del documento."""
+    return fac.retenciones_detalle if fac.retenciones_detalle is not None else retenciones_del_documento(fac.retenciones)
 
 
 def registrar_dian(db: Session, facturas: list[dian.Factura], avisos: dict[str, list[str]]) -> Resultado:
@@ -296,8 +314,6 @@ def proponer_contabilizacion(db: Session, fac: CtbFactura, usar_ia: bool = True)
             if not x.producto:
                 x.producto = x.producto_ia = unica["producto"]
                 x.nota = x.nota or (unica["nombre"] or "").lower()[:200]
-                if not x.centro_costos and len(centros) == 1:
-                    x.centro_costos = centros[0]
         fac.avisos = [*fac.avisos, f"Producto tomado de World Office: este proveedor siempre se ha registrado con "
                                    f"{unica['producto']} {unica['nombre']} ({unica['compras']} compra(s))"]
     pendientes = [x for x in fac.lineas if not x.producto]
@@ -335,7 +351,9 @@ def proponer_contabilizacion(db: Session, fac: CtbFactura, usar_ia: bool = True)
     if not propuesta and not hist and len(opciones) > 1 and any(not x.producto for x in fac.lineas):
         fac.avisos = [*fac.avisos, f"Este proveedor se ha registrado con {len(opciones)} productos en World Office: se puso el más "
                                    f"usado ({opciones[0]['producto']} {opciones[0]['nombre']}). Revise si es el correcto"]
-    comun_c = Counter(h["centro_costos"] for h in hist if h["centro_costos"]).most_common(1)
+    # Centro de costos sin propuesta ni historial: Administracion (o el único que haya)
+    comun_c = (Counter(h["centro_costos"] for h in hist if h["centro_costos"]).most_common(1)
+               or [(c, 0) for c in centros if c == CENTRO_POR_DEFECTO] or [(c, 0) for c in centros[:1] if len(centros) == 1])
     for x in fac.lineas:
         p = por_n.get(x.orden, {})
         producto = str(p.get("producto") or "").strip()

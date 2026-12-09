@@ -19,6 +19,7 @@ class ErrorReporte(ValueError):
 
 
 MAX_DIAS = 35  # días por PDF: más columnas ya no se leen en la hoja Carta
+DESCANSOS = {"Z", "L"}  # descanso y libre
 
 
 @dataclass
@@ -138,7 +139,7 @@ def leer(contenido: bytes) -> Programacion:
 
     if not ubicaciones:
         raise ErrorReporte("El archivo no tiene filas de empleados")
-    return Programacion(compania, desde, hasta, ubicaciones)
+    return quitar_descansos_cruzados(Programacion(compania, desde, hasta, ubicaciones))
 
 
 def _columnas_dias(encabezado: list[object], fechas: list[date]) -> dict[date, int]:
@@ -185,6 +186,29 @@ def _columnas_dias(encabezado: list[object], fechas: list[date]) -> dict[date, i
     return columnas
 
 
+def trabaja(codigo: str) -> bool:
+    """Un turno u otra actividad (inducción, etc.): no es descanso ni una novedad entre corchetes ([VAC], [IEG]…)."""
+    return bool(codigo) and codigo not in DESCANSOS and not codigo.startswith("[")
+
+
+def quitar_descansos_cruzados(prog: Programacion) -> Programacion:
+    """Una persona puede salir en varios puestos (SIESA trae una fila por puesto). Si un día trabaja en uno, el descanso
+    (Z o L) de ese mismo día en sus otras filas no va: no puede estar descansando y trabajando a la vez."""
+    filas: dict[str, list[Empleado]] = {}
+    for u in prog.ubicaciones.values():
+        for p in u.puestos.values():
+            for e in p.empleados:
+                filas.setdefault(e.cedula, []).append(e)
+    for empleados in filas.values():
+        if len(empleados) < 2:
+            continue
+        trabajados = {d for e in empleados for d, c in e.dias.items() if trabaja(c)}
+        for e in empleados:
+            for d in [d for d, c in e.dias.items() if d in trabajados and c in DESCANSOS]:
+                del e.dias[d]
+    return prog
+
+
 def unir(programaciones: list[Programacion]) -> Programacion:
     """Junta varios archivos (p. ej. octubre y noviembre) en un solo rango: mismo empleado en el mismo puesto = una fila."""
     if len(programaciones) == 1:
@@ -207,7 +231,7 @@ def unir(programaciones: list[Programacion]) -> Programacion:
                         nuevo = Empleado(e.cedula, e.nombre, dict(e.dias))
                         dp.empleados.append(nuevo)
                         por_cedula[e.cedula] = nuevo
-    return Programacion(ordenadas[0].compania, ordenadas[0].desde, max(p.hasta for p in ordenadas), ubicaciones)
+    return quitar_descansos_cruzados(Programacion(ordenadas[0].compania, ordenadas[0].desde, max(p.hasta for p in ordenadas), ubicaciones))
 
 
 def recortar(prog: Programacion, desde: date | None, hasta: date | None) -> Programacion:

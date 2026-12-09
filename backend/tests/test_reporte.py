@@ -162,3 +162,17 @@ def test_api_varios_archivos_y_rango(admin):
     assert r.headers["content-disposition"] == 'attachment; filename="programacion_2026-10-15_a_2026-11-14.pdf"'
     r = admin.post(f"{API}/pdf", files=archivos)  # sin rango: los 61 días no caben en un PDF
     assert r.status_code == 422 and "35 días" in r.json()["error"]["message"]
+
+
+def test_si_trabaja_en_un_puesto_no_descansa_en_otro():
+    # La misma persona en tres puestos: el descanso de un día en que trabaja en otro puesto no sale
+    filas = [("7", "REALPE", "05", "DISPONIBLES", "05", "DISPONIBLE", {21: "06:00 - 18:00"}, "CALI"),
+             ("7", "REALPE", "245", "PANCE", "245", "PUERTA", {1: "Z", 2: "22:00 - 06:00", 9: "Z", 21: "Z", 22: "L", 23: "[VAC]"}, "CALI"),
+             ("7", "REALPE", "300", "HOSPITAL", "300-4", "PARQUEADERO", {9: "06:00 - 18:00", 23: "Z"}, "CALI"),
+             ("8", "OTRO", "245", "PANCE", "245", "PUERTA", {9: "Z"}, "CALI")]
+    prog = lector.leer(_siesa(date(2026, 12, 1), date(2026, 12, 31), filas))
+    pance = {e.cedula: e for e in prog.ubicaciones["245"].puestos["245"].empleados}
+    dic = lambda d: date(2026, 12, d)  # noqa: E731
+    assert pance["7"].dias == {dic(1): "Z", dic(2): "22:00 - 06:00", dic(22): "L", dic(23): "[VAC]"}  # el 9 y el 21 trabaja en otro puesto
+    assert prog.ubicaciones["300"].puestos["300-4"].empleados[0].dias == {dic(9): "06:00 - 18:00", dic(23): "Z"}  # vacaciones no es trabajo
+    assert pance["8"].dias == {dic(9): "Z"}  # otra persona: no se toca

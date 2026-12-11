@@ -49,6 +49,9 @@ class LiqTurno(Base):
     incapacidad: Mapped[bool] = mapped_column(Boolean, default=False)
     # Novedad justificada: con el umbral semanal activo, cada día con este código baja el umbral de la semana
     justifica_umbral: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Con el umbral semanal activo, las extras de este turno se pagan siempre (no se descuentan aunque la semana no
+    # llegue al umbral); sus horas sí cuentan como trabajadas de la semana
+    extras_sin_umbral: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Código de vacaciones (V): sus días se liquidan como vacaciones en días hábiles y no hábiles
     vacaciones: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     activo: Mapped[bool] = mapped_column(Boolean, default=True)

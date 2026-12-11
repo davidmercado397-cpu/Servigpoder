@@ -30,6 +30,7 @@ class TurnoIn(BaseModel):
     incapacidad: bool = False
     justifica_umbral: bool = False
     vacaciones: bool = False
+    extras_sin_umbral: bool = False
 
     @field_validator("codigo")
     @classmethod
@@ -59,6 +60,7 @@ class TurnoOut(Orm):
     incapacidad: bool
     justifica_umbral: bool = False
     vacaciones: bool = False
+    extras_sin_umbral: bool = False
     activo: bool
     clase: str = ""
 

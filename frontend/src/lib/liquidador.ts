@@ -137,7 +137,7 @@ export type Dia = { fecha: string; codigo: string; turno: string; tipo_dia: stri
 
 export type Turno = {
   id: number; codigo: string; nombre: string; hora_inicio: string; hora_fin: string; horas_ordinarias: number;
-  horas_extras: number; remunerado: boolean; incapacidad: boolean; justifica_umbral: boolean; vacaciones: boolean; activo: boolean; clase: string;
+  horas_extras: number; remunerado: boolean; incapacidad: boolean; justifica_umbral: boolean; vacaciones: boolean; extras_sin_umbral?: boolean; activo: boolean; clase: string;
 };
 
 export type Matriz = Record<string, Record<string, number>>;

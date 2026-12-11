@@ -9,7 +9,10 @@ calendario (lunes a domingo):
 - horas trabajadas = ordinarias + extras de la semana;
 - extras que se pagan = lo que pase del umbral, sin superar las extras que generó el cálculo diario;
 - las extras que no se pagan se vuelven horas ordinarias: pierden el porcentaje de hora extra pero conservan el
-  recargo que les corresponde (una extra nocturna pasa a recargo nocturno; una dominical, a recargo dominical…).
+  recargo que les corresponde (una extra nocturna pasa a recargo nocturno; una dominical, a recargo dominical…);
+- los turnos marcados «sus extras no se descuentan por el umbral» (p. ej. E1, E2, E3) pagan siempre sus extras:
+  cuentan como horas trabajadas de la semana, pero no se descuentan, y lo que pase del umbral se paga primero con
+  ellas (lo que sobre paga las demás extras).
 
 El descuento se reparte en proporción entre todas las extras de la semana. Modifica las horas de cada día (con
 eso se liquida la nómina) y devuelve el detalle por semana para mostrarlo y exportarlo.
@@ -63,16 +66,23 @@ def aplicar(periodo: LiqPeriodo, dias: list[LiqDia]) -> dict[int, list[dict]]:
         justificados = sum(1 for d in dias_semana if d.turno is not None and d.turno.justifica_umbral)
         umbral_semana = max(Decimal("0"), umbral * n_dias / 7 - por_novedad * justificados).quantize(Q, ROUND_HALF_UP)
         horas = [{k: _d(v) for k, v in (d.horas or {}).items()} for d in dias_semana]
-        extras = sum((h.get(c, Decimal("0")) for h in horas for c in EXTRAS), Decimal("0"))
+        fijo = [d.turno is not None and bool(getattr(d.turno, "extras_sin_umbral", False)) for d in dias_semana]
+        extras_dia = [sum((h.get(c, Decimal("0")) for c in EXTRAS), Decimal("0")) for h in horas]
+        extras = sum(extras_dia, Decimal("0"))
+        fijas = sum((e for e, f in zip(extras_dia, fijo) if f), Decimal("0"))  # se pagan siempre
+        descontables = extras - fijas
         trabajadas = sum((h.get(ORDINARIA, Decimal("0")) for h in horas), Decimal("0")) + extras
-        pagadas = min(extras, max(Decimal("0"), trabajadas - umbral_semana))
+        pagadas = fijas + min(descontables, max(Decimal("0"), trabajadas - umbral_semana - fijas))
         descontadas = extras - pagadas
         if descontadas > 0:
-            _descontar(dias_semana, horas, descontadas / extras, descontadas)
+            # Solo se descuenta de los días cuyas extras no son fijas
+            idx = [i for i, f in enumerate(fijo) if not f]
+            sub_horas = [horas[i] for i in idx]
+            _descontar([dias_semana[i] for i in idx], sub_horas, descontadas / descontables, descontadas)
         detalle[empleado_id].append({
             "desde": inicio.isoformat(), "hasta": (inicio + timedelta(days=6)).isoformat(), "dias_periodo": n_dias,
             "justificados": justificados, "umbral": float(umbral_semana), "trabajadas": float(trabajadas),
-            "extras": float(extras), "pagadas": float(pagadas), "descontadas": float(descontadas),
+            "extras": float(extras), "pagadas": float(pagadas), "descontadas": float(descontadas), "extras_fijas": float(fijas),
         })
     return dict(detalle)
 

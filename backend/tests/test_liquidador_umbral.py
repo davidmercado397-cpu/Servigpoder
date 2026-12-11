@@ -84,3 +84,29 @@ def test_umbral_no_se_cambia_con_el_periodo_cerrado(admin):
     _cargar(admin, pid, _excel())
     assert admin.post(f"{API}/periodos/{pid}/cerrar").status_code == 200
     assert admin.put(f"{API}/periodos/{pid}/umbral", json={"activo": True, "horas": 42}).status_code == 409
+
+
+def test_turno_con_extras_sin_umbral(admin):
+    """E3 (19:00, 7 ordinarias + 5 extras) marcado «sus extras no se descuentan por el umbral»: se pagan aunque la
+    semana no llegue al umbral; con otros turnos en la semana, el exceso se paga primero con las del E3."""
+    r = admin.post(f"{API}/turnos", json={"codigo": "E3", "nombre": "19:00 A 07:00", "hora_inicio": "19:00", "hora_fin": "07:00",
+                                         "horas_ordinarias": 7, "horas_extras": 5, "extras_sin_umbral": True})
+    assert r.status_code == 201, r.text
+    assert r.json()["data"]["extras_sin_umbral"] is True
+    pid = _quincena(admin, 2026, 10, 1)
+    admin.put(f"{API}/periodos/{pid}/umbral", json={"activo": True, "horas": 42, "horas_novedad": 7})
+    dias = list(range(1, 16))
+    turnos = {"6001": {5: "E3"},  # 12 h en la semana: lejos del umbral, igual paga sus 5 extras
+              "6002": {5: "D", 6: "D", 7: "D", 8: "D", 9: "E3"}}  # 56,8 h: exceso 14,8 = 5 del E3 + 9,8 de las del D
+    assert _cargar(admin, pid, xlsx([["documento", "OCTUBRE", *dias], *[[d, d, *[t.get(x, "") for x in dias]] for d, t in turnos.items()]])).status_code == 200
+
+    h, semanas = _horas(admin, pid, "6001")
+    s = next(x for x in semanas if x["desde"] == "2026-10-05")
+    assert (s["trabajadas"], s["extras"], s["extras_fijas"], s["pagadas"], s["descontadas"]) == (12, 5, 5, 5, 0)
+    assert h["overtime_day"] + h["overtime_night"] == pytest.approx(5)
+
+    h, semanas = _horas(admin, pid, "6002")
+    s = next(x for x in semanas if x["desde"] == "2026-10-05")
+    assert (s["trabajadas"], s["pagadas"], s["descontadas"]) == (pytest.approx(56.8), pytest.approx(14.8), pytest.approx(1.4))
+    assert h["overtime_day"] + h["overtime_night"] == pytest.approx(14.8)
+    assert h["overtime_night"] == pytest.approx(4)  # las nocturnas del E3 quedan completas

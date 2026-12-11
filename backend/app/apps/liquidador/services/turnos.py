@@ -31,7 +31,7 @@ def aplicar_matriz(turno: LiqTurno, hora_nocturna: int) -> None:
 
 def guardar(db: Session, turno: LiqTurno, *, codigo: str, nombre: str, hora_inicio: time, hora_fin: time,
             horas_ordinarias: Decimal, horas_extras: Decimal, remunerado: bool, incapacidad: bool,
-            justifica_umbral: bool = False, vacaciones: bool = False) -> LiqTurno:
+            justifica_umbral: bool = False, vacaciones: bool = False, extras_sin_umbral: bool = False) -> LiqTurno:
     """Crea o actualiza un turno. La incapacidad nunca es remunerada ni genera horas."""
     if incapacidad:
         remunerado, horas_ordinarias, horas_extras = False, Decimal("0"), Decimal("0")
@@ -42,6 +42,7 @@ def guardar(db: Session, turno: LiqTurno, *, codigo: str, nombre: str, hora_inic
     turno.remunerado, turno.incapacidad = remunerado, incapacidad
     turno.justifica_umbral = justifica_umbral or incapacidad  # la incapacidad siempre justifica
     turno.vacaciones = vacaciones and not incapacidad
+    turno.extras_sin_umbral = extras_sin_umbral and not incapacidad
     aplicar_matriz(turno, parametros(db).hora_inicio_nocturna)
     if turno.id is None:
         db.add(turno)

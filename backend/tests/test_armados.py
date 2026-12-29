@@ -158,16 +158,18 @@ def test_primero_el_poder_y_luego_el_nombre(admin, base):
 
 def test_familia_estados_y_tablero(cargado):
     # Un arma en 57-4 cubre a toda la ubicación 57, relevos incluidos; 90 y 257 no tienen arma
-    assert _estados(cargado) == {"103": "vencido", "107": "sin_examen", "102": "por_vencer", "101": "vigente"}
+    assert _estados(cargado) == {"103": "sin_vigente", "107": "sin_vigente", "102": "por_vencer", "101": "vigente"}
     t = cargado.get(f"{API}/tablero").json()["data"]
-    assert t["personas"] == 4 and t["estados"] == {"no_apto": 0, "vencido": 1, "sin_examen": 1, "por_vencer": 1, "vigente": 1}
+    assert t["personas"] == 4 and t["estados"] == {"no_apto": 0, "sin_vigente": 2, "por_vencer": 1, "vigente": 1}
     assert (t["agendados"], t["citas_sin_resultado"], t["sin_contrato"]) == (1, 1, 0)  # la orden pendiente de Simetric ya pasó
     assert t["clientes"][0]["ubicacion"] == "57" and t["armas"]["por_resolver"] == 2 and not t["programacion"]["vieja"]
-    assert _estados(cargado, estado="vencido,por_vencer") == {"103": "vencido", "102": "por_vencer"}
+    assert _estados(cargado, estado="sin_vigente,por_vencer") == {"103": "sin_vigente", "107": "sin_vigente", "102": "por_vencer"}
+    # Vencido y nunca hecho son el mismo estado; primero sale a quien se le venció
+    assert [p["cedula"] for p in cargado.get(f"{API}/personal?estado=sin_vigente").json()["data"]] == ["103", "107"]
     ficha = cargado.get(f"{API}/personal/101").json()["data"]
     assert ficha["ficha"]["puestos"][0]["puesto"] == "57-4" and ficha["examenes"][0]["vence"] == cruce.un_anio_despues(_dias(-100)).isoformat()
     libro = load_workbook(BytesIO(cargado.get(f"{API}/personal/excel").content))
-    assert libro.active.max_row == 5 and libro.active["A2"].value == "Vencido"
+    assert libro.active.max_row == 5 and libro.active["A2"].value == "Sin examen vigente"
 
 
 def test_lleva_arma_en_capacidad_operativa(cargado, base):
@@ -178,7 +180,7 @@ def test_lleva_arma_en_capacidad_operativa(cargado, base):
     assert cargado.patch(f"{cap}/{puestos['90']['id']}", json={"lleva_arma": "si"}).json()["data"]["lleva_arma"] is True
     assert cargado.post(f"{cap}/arma", json={"ids": [puestos["57A"]["id"]], "lleva_arma": "no"}).status_code == 200
     e = _estados(cargado)
-    assert e["105"] == "sin_examen" and "102" not in e and "101" in e
+    assert e["105"] == "sin_vigente" and "102" not in e and "101" in e
     cargado.patch(f"{cap}/{puestos['90']['id']}", json={"lleva_arma": "auto"})
     assert "105" not in _estados(cargado)
     # Si en Capacidad operativa cambian el código del puesto, el arma lo sigue
@@ -204,9 +206,9 @@ def test_agendar_y_confirmar_resultados(cargado, db, en_empresa):
     assert r.status_code == 201 and r.json()["data"]["creadas"] == 2, r.text
     assert {o["cedula"] for o in r.json()["data"]["omitidas"]} == {"107", "555"}  # ya tenía la orden de Simetric; no existe
     assert cargado.post(f"{API}/citas", json={"cedulas": ["101"], "fecha": _dias(-1).isoformat()}).status_code == 422
-    # Agendado no lo vuelve vigente: sigue vencido, con su cita
+    # Agendado no lo vuelve vigente: sigue sin examen vigente, con su cita
     p = {x["cedula"]: x for x in cargado.get(f"{API}/personal?cita=si").json()["data"]}
-    assert set(p) == {"102", "103", "107"} and p["103"]["estado"] == "vencido" and p["103"]["cita"]["sede"] == "CRC CALI"
+    assert set(p) == {"102", "103", "107"} and p["103"]["estado"] == "sin_vigente" and p["103"]["cita"]["sede"] == "CRC CALI"
     citas = {c["cedula"]: c for c in cargado.get(f"{API}/citas").json()["data"]}
     res = f"{API}/citas/resultado"
     assert cargado.post(res, json={"citas": [citas["103"]["id"]], "resultado": "apto"}).status_code == 422  # la cita es futura
@@ -216,10 +218,10 @@ def test_agendar_y_confirmar_resultados(cargado, db, en_empresa):
     assert _estados(cargado) == {"107": "no_apto", "102": "vigente", "103": "vigente", "101": "vigente"}
     # Un resultado equivocado se deshace
     assert cargado.post(f"{API}/citas/{citas['103']['id']}/deshacer").status_code == 200
-    assert _estados(cargado)["103"] == "vencido"
+    assert _estados(cargado)["103"] == "sin_vigente"
     # No asistió: vuelve a la lista por agendar
     cargado.post(res, json={"citas": [citas["103"]["id"]], "resultado": "no_asistio", "fecha": hoy})
-    assert _estados(cargado, cita="no", estado="vencido") == {"103": "vencido"}
+    assert _estados(cargado, cita="no", estado="sin_vigente") == {"103": "sin_vigente"}
     assert len(cargado.get(f"{API}/citas?vista=historia").json()["data"]) == 3
 
 
@@ -248,7 +250,7 @@ def test_correo_semanal(cargado, en_empresa, monkeypatch):
     assert cargado.put(f"{API}/config", json=conf).json()["data"]["correos"] == "a@empresa.co, b@empresa.co"
     assert cargado.post(f"{API}/correo/enviar").status_code == 200
     m = enviados.pop()
-    assert m.para == ["a@empresa.co", "b@empresa.co"] and "CARLA RELEVO" in m.html and "BETO FAMILIA" in m.html
+    assert m.para == ["a@empresa.co", "b@empresa.co"] and "CARLA RELEVO" in m.html and "BETO FAMILIA" in m.html and "no hay ninguno registrado" in m.html
     (nombre, (contenido, _)), = m.adjuntos.items()
     assert nombre.endswith(".xlsx") and load_workbook(BytesIO(contenido)).active.max_row == 5
 

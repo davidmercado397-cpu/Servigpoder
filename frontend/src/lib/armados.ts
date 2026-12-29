@@ -1,5 +1,5 @@
 /** Tipos y utilidades de Validación Simetric. */
-export type EstadoExamen = "no_apto" | "vencido" | "sin_examen" | "por_vencer" | "vigente";
+export type EstadoExamen = "no_apto" | "sin_vigente" | "por_vencer" | "vigente";
 export type Cita = {
   id: number; cedula: string; nombre: string; fecha: string; hora: string; sede: string; nota: string;
   estado: "agendada" | "apto" | "no_apto" | "no_asistio" | "cancelada"; origen: "archivo" | "plataforma"; sin_resultado: boolean;
@@ -30,10 +30,10 @@ export type Tablero = {
   cargas: Partial<Record<TipoCarga, { archivo: string; cargado_en: string; resumen: Record<string, number> }>>;
 };
 
-export const ESTADOS: EstadoExamen[] = ["no_apto", "vencido", "sin_examen", "por_vencer", "vigente"];
-export const TEXTO: Record<EstadoExamen, string> = { no_apto: "No apto", vencido: "Vencido", sin_examen: "Sin examen", por_vencer: "Por vencer", vigente: "Vigente" };
+export const ESTADOS: EstadoExamen[] = ["no_apto", "sin_vigente", "por_vencer", "vigente"];
+export const TEXTO: Record<EstadoExamen, string> = { no_apto: "No apto", sin_vigente: "Sin examen vigente", por_vencer: "Por vencer", vigente: "Vigente" };
 export const COLOR: Record<EstadoExamen, string> = {
-  no_apto: "bg-red-200 text-red-900", vencido: "bg-red-100 text-red-800", sin_examen: "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
+  no_apto: "bg-red-200 text-red-900", sin_vigente: "bg-red-100 text-red-800",
   por_vencer: "bg-amber-100 text-amber-900", vigente: "bg-green-100 text-green-800",
 };
 export const TEXTO_CITA: Record<Cita["estado"], string> = { agendada: "Agendada", apto: "Apto", no_apto: "No apto", no_asistio: "No asistió", cancelada: "Cancelada" };

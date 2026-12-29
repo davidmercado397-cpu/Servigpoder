@@ -6,7 +6,7 @@ import { Alerta, Pestanas, Titulo } from "@/components/ui";
 import { api, mensajeError } from "@/lib/api";
 import { ESTADOS, TEXTO, fecha, type Conteo, type EstadoExamen, type Tablero } from "@/lib/armados";
 
-const BARRA: Record<EstadoExamen, string> = { no_apto: "bg-red-800", vencido: "bg-red-500", sin_examen: "bg-rose-300", por_vencer: "bg-amber-400", vigente: "bg-green-500" };
+const BARRA: Record<EstadoExamen, string> = { no_apto: "bg-red-800", sin_vigente: "bg-red-400", por_vencer: "bg-amber-400", vigente: "bg-green-500" };
 
 export default function TableroArmados() {
   const [t, setT] = useState<Tablero | null>(null);
@@ -39,7 +39,7 @@ export default function TableroArmados() {
           <Link className="font-semibold underline" href="/armados/personal?contrato=no">Verlas</Link></Alerta>}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {ESTADOS.map((e) => (
           <Link key={e} href={`/armados/personal?estado=${e}`} className="tarjeta overflow-hidden p-4 transition hover:shadow-md">
             <div className={`-mx-4 -mt-4 mb-3 h-1.5 ${BARRA[e]}`} />
@@ -62,7 +62,7 @@ export default function TableroArmados() {
           <table className="tabla">
             <thead><tr><th>{vista === "clientes" ? "Ubicación" : "Ciudad"}</th><th className="w-1/4">Distribución</th>{ESTADOS.map((e) => <th key={e} className="text-right">{TEXTO[e]}</th>)}<th className="text-right">Total</th></tr></thead>
             <tbody>
-              {filas.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-slate-500">Nadie está programado en un puesto con arma.</td></tr>}
+              {filas.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-500">Nadie está programado en un puesto con arma.</td></tr>}
               {filas.map((f) => (
                 <tr key={f.clave}>
                   <td><Link className="text-marca-700 hover:underline" href={`/armados/personal?${f.enlace}`}>{f.nombre}</Link></td>

@@ -9,7 +9,7 @@ import { fechaHora, type Alcance } from "@/lib/armados";
 import { usePermiso } from "@/lib/sesion";
 
 type Config = { alcance: Alcance; dias_aviso: number; dias_programacion: number; correos: string; correo_activo: boolean; correo_dia: number; correo_hora: number; proximo_envio: string | null; correo_configurado: boolean };
-type Comparacion = Record<Alcance, { personas: number; sin_examen: number; por_vencer: number; vencido: number; no_apto: number }> & { sin_puesto: number };
+type Comparacion = Record<Alcance, { personas: number; sin_vigente: number; por_vencer: number; no_apto: number }> & { sin_puesto: number };
 const ALCANCES: [Alcance, string, string][] = [
   ["ubicacion", "Toda la ubicación", "Si hay un arma en el 290-1, revisa a todos los del 290: 290, 290-1, 290-2, 290A…"],
   ["puesto", "Solo el puesto exacto", "Si hay un arma en el 290-1, revisa solo el 290-1. El 290-2 se revisa si también tiene arma."],
@@ -67,7 +67,7 @@ export default function ConfiguracionArmados() {
                 <label key={v} className={`cursor-pointer rounded-lg border p-4 ${c.alcance === v ? "border-marca-600 bg-marca-50 ring-1 ring-marca-600" : "border-slate-200 hover:bg-slate-50"}`}>
                   <span className="flex items-center gap-2 font-semibold text-slate-800"><input type="radio" name="alcance" checked={c.alcance === v} onChange={() => setC({ ...c, alcance: v })} /> {titulo}</span>
                   <span className="mt-1 block text-sm text-slate-600">{ayuda}</span>
-                  {x && <span className="mt-2 block text-sm text-slate-600"><b className="text-slate-800">{x.personas.toLocaleString("es-CO")}</b> personas hoy: {x.sin_examen + x.vencido + x.no_apto} sin examen vigente y {x.por_vencer} por vencer</span>}
+                  {x && <span className="mt-2 block text-sm text-slate-600"><b className="text-slate-800">{x.personas.toLocaleString("es-CO")}</b> personas hoy: {x.sin_vigente} sin examen vigente, {x.no_apto} no aptas y {x.por_vencer} por vencer</span>}
                 </label>
               );
             })}
@@ -85,7 +85,7 @@ export default function ConfiguracionArmados() {
         </section>
         <section className="tarjeta space-y-4 p-5">
           <h2 className="font-semibold text-slate-900">Resumen semanal por correo</h2>
-          <p className="text-sm text-slate-500">Un solo correo con los vencidos, los no aptos, los próximos a vencer y los que no tienen examen, con el Excel completo adjunto.</p>
+          <p className="text-sm text-slate-500">Un solo correo con los que no tienen examen vigente, los no aptos y los próximos a vencer, con el Excel completo adjunto.</p>
           {!c.correo_configurado && <Alerta>El correo de la plataforma no está configurado en el servidor (SMTP_USUARIO y SMTP_CLAVE): no saldrá ningún envío.</Alerta>}
           <div><label className="label">Destinatarios</label>
             <textarea className="input" rows={2} placeholder="correo1@empresa.co, correo2@empresa.co" value={c.correos} onChange={(e) => setC({ ...c, correos: e.target.value })} /></div>

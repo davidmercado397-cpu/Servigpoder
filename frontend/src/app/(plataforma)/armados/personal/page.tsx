@@ -47,7 +47,7 @@ function Personal() {
       <div className="flex flex-wrap items-center gap-2">
         <input className="input w-64" placeholder="Nombre, cédula, cliente o puesto…" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         <select className="input w-44" aria-label="Estado del examen" value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}>
-          <option value="">Todos los estados</option><option value="no_apto,vencido,sin_examen">Sin examen vigente</option>{ESTADOS.map((e) => <option key={e} value={e}>{TEXTO[e]}</option>)}</select>
+          <option value="">Todos los estados</option>{ESTADOS.map((e) => <option key={e} value={e}>{TEXTO[e]}</option>)}</select>
         <select className="input w-40" aria-label="Ciudad" value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })}>
           <option value="">Todas las ciudades</option>{opciones.ciudades.map((c) => <option key={c}>{c}</option>)}</select>
         <select className="input w-56" aria-label="Cliente" value={f.ubicacion} onChange={(e) => setF({ ...f, ubicacion: e.target.value })}>
@@ -80,7 +80,7 @@ function Personal() {
                 <td><button className="text-left font-medium text-marca-700 hover:underline" onClick={() => setFicha(p.cedula)}>{p.nombre}</button>
                   <p className="text-xs text-slate-500">{p.cedula}{p.cargo && ` · ${p.cargo}`}{p.contrato === false && <span className="font-medium text-red-700"> · sin contrato activo</span>}</p></td>
                 <td><ChipExamen estado={p.estado} /></td>
-                <td className="whitespace-nowrap">{fecha(p.vence)}{p.dias !== null && <p className="text-xs text-slate-500">{plazo(p.dias)}</p>}</td>
+                <td className="whitespace-nowrap">{p.estado === "sin_vigente" && !p.vence ? <span className="text-slate-500">Sin registro</span> : fecha(p.vence)}{p.dias !== null && <p className="text-xs text-slate-500">{plazo(p.dias)}</p>}</td>
                 <td><span className="font-mono font-semibold">{p.puestos[0].puesto}</span> · {p.puestos[0].cliente}
                   <p className="text-xs text-slate-500">{p.puestos[0].descripcion}{p.puestos.length > 1 && ` · y ${p.puestos.length - 1} más`}</p></td>
                 <td>{p.ciudad || "—"}</td>

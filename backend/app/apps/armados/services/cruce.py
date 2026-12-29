@@ -24,9 +24,10 @@ from app.apps.capacidad.models.programacion import DESCONOCIDO
 from app.apps.capacidad.services.codigos import canonico
 
 ZONA = ZoneInfo("America/Bogota")
-SIN_EXAMEN, VENCIDO, POR_VENCER, VIGENTE = "sin_examen", "vencido", "por_vencer", "vigente"
+# Sin examen vigente: el que se le venció y el que nunca se lo ha hecho son lo mismo; se distinguen por la fecha de vencimiento
+SIN_VIGENTE, POR_VENCER, VIGENTE = "sin_vigente", "por_vencer", "vigente"
 # De lo más urgente a lo menos
-ESTADOS = {NO_APTO: "No apto", VENCIDO: "Vencido", SIN_EXAMEN: "Sin examen", POR_VENCER: "Por vencer", VIGENTE: "Vigente"}
+ESTADOS = {NO_APTO: "No apto", SIN_VIGENTE: "Sin examen vigente", POR_VENCER: "Por vencer", VIGENTE: "Vigente"}
 ORDEN = {e: i for i, e in enumerate(ESTADOS)}
 
 
@@ -124,11 +125,11 @@ def _examenes(db: Session) -> dict[str, ArmExamen]:
 
 def estado_examen(e: ArmExamen | None, hoy: date, dias_aviso: int) -> str:
     if e is None:
-        return SIN_EXAMEN
+        return SIN_VIGENTE
     if e.resultado != APTO or e.vence is None:
         return NO_APTO
     if e.vence < hoy:
-        return VENCIDO
+        return SIN_VIGENTE
     return POR_VENCER if e.vence <= hoy + timedelta(days=dias_aviso) else VIGENTE
 
 
@@ -181,7 +182,7 @@ def evaluar(db: Session, hoy: date | None = None, alcance: str | None = None) ->
             "estado": estado_examen(e, hoy, conf.dias_aviso), "examen": e.fecha.isoformat() if e else None,
             "vence": e.vence.isoformat() if e and e.vence else None, "dias": (e.vence - hoy).days if e and e.vence else None,
             "cita": cita_out(cita, hoy) if cita else None})
-    out.sort(key=lambda x: (ORDEN[x["estado"]], x["dias"] if x["dias"] is not None else 0, x["nombre"]))
+    out.sort(key=lambda x: (ORDEN[x["estado"]], x["dias"] is None, x["dias"] or 0, x["nombre"]))
     return out, prog
 
 
@@ -208,7 +209,7 @@ def resumen(personas: list[dict]) -> dict:
     for p in personas:
         por["ciudad"][p["ciudad"] or "Sin ciudad"][p["estado"]] += 1
         por["cliente"][(p["ubicacion"], p["cliente"])][p["estado"]] += 1
-    urgente = lambda c: -(c[NO_APTO] + c[VENCIDO] + c[SIN_EXAMEN])  # noqa: E731
+    urgente = lambda c: -(c[NO_APTO] + c[SIN_VIGENTE])  # noqa: E731
     total = Counter(p["estado"] for p in personas)
     return {
         "personas": len(personas), "estados": {e: total[e] for e in ESTADOS}, "agendados": sum(1 for p in personas if p["cita"]),

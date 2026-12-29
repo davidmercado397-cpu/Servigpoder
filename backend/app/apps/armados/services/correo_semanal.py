@@ -1,6 +1,7 @@
-"""Resumen semanal por correo: vencidos, no aptos, próximos a vencer y sin examen, con el Excel completo adjunto."""
+"""Resumen semanal por correo: sin examen vigente, no aptos y próximos a vencer, con el Excel completo adjunto."""
 
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from html import escape
 from io import BytesIO
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.apps.armados.models import NO_APTO, ArmConfig, ArmEnvio
 from app.apps.armados.services.cruce import (
-    ESTADOS, POR_VENCER, SIN_EXAMEN, VENCIDO, ZONA, Programacion, configuracion, evaluar, hoy_colombia, resumen,
+    ESTADOS, POR_VENCER, SIN_VIGENTE, ZONA, Programacion, configuracion, evaluar, hoy_colombia, resumen,
 )
 from app.core import correo
 
@@ -40,8 +41,8 @@ def excel(personas: list[dict]) -> bytes:
     titulo = libro.add_format({"bold": True, "bg_color": "#0f2d5c", "font_color": "#ffffff", "border": 1})
     fecha = libro.add_format({"num_format": "dd/mm/yyyy"})
     colores = {e: libro.add_format({"bg_color": c}) for e, c in
-               ((NO_APTO, "#fecaca"), (VENCIDO, "#fecaca"), (SIN_EXAMEN, "#fee2e2"), (POR_VENCER, "#fde68a"), ("vigente", "#dcfce7"))}
-    columnas = [("Estado", 13), ("Cédula", 14), ("Nombre", 38), ("Cargo", 24), ("Ciudad", 16), ("PODER", 11), ("Cliente", 40), ("Puesto", 44),
+               ((NO_APTO, "#fecaca"), (SIN_VIGENTE, "#fee2e2"), (POR_VENCER, "#fde68a"), ("vigente", "#dcfce7"))}
+    columnas = [("Estado", 19), ("Cédula", 14), ("Nombre", 38), ("Cargo", 24), ("Ciudad", 16), ("PODER", 11), ("Cliente", 40), ("Puesto", 44),
                 ("Otros puestos con arma", 40), ("Último examen", 14), ("Vence", 12), ("Días", 8), ("Cita", 12), ("Contrato activo", 15)]
     for j, (t, ancho) in enumerate(columnas):
         hoja.write_string(0, j, t, titulo)
@@ -85,19 +86,20 @@ def _cuerpo(personas: list[dict], prog: Programacion, conf: ArmConfig, r: dict) 
         return [p["nombre"], p["cedula"], f"{p['puestos'][0]['puesto']} · {p['cliente']}", p["ciudad"], _f(p["vence"]),
                 "" if p["dias"] is None else str(p["dias"]), _f(p["cita"]["fecha"]) if p["cita"] else "—"]
 
-    de = lambda *e: [fila(p) for p in personas if p["estado"] in e]  # noqa: E731
+    de = lambda e: [fila(p) for p in personas if p["estado"] == e]  # noqa: E731
+    vencidos = [fila(p) for p in personas if p["estado"] == SIN_VIGENTE and p["vence"]]
+    nunca = Counter((p["ubicacion"], p["cliente"]) for p in personas if p["estado"] == SIN_VIGENTE and not p["vence"])
     cols = ["Persona", "Cédula", "Puesto", "Ciudad", "Vence", "Días", "Cita"]
     e = r["estados"]
-    urgentes = e[VENCIDO] + e[NO_APTO] + e[SIN_EXAMEN]
-    partes = [f"<p>De <b>{r['personas']}</b> personas programadas en puestos con arma, <b>{urgentes}</b> no tienen el examen vigente y a "
-              f"<b>{e[POR_VENCER]}</b> se les vence en los próximos {conf.dias_aviso} días. Hay <b>{r['agendados']}</b> con cita.</p>",
-              _tabla("Vencidos", de(VENCIDO), cols), _tabla("No aptos en puesto armado", de(NO_APTO), cols),
+    partes = [f"<p>De <b>{r['personas']}</b> personas programadas en puestos con arma, <b>{e[SIN_VIGENTE]}</b> no tienen examen vigente, <b>{e[NO_APTO]}</b> "
+              f"salieron no aptas y a <b>{e[POR_VENCER]}</b> se les vence en los próximos {conf.dias_aviso} días. Hay <b>{r['agendados']}</b> con cita.</p>",
+              _tabla("Sin examen vigente: se les venció", vencidos, cols), _tabla("No aptos en puesto armado", de(NO_APTO), cols),
               _tabla(f"Vencen en los próximos {conf.dias_aviso} días", de(POR_VENCER), cols)]
-    sin = [[f"{c['ubicacion']} · {c['cliente']}", c[SIN_EXAMEN], c["total"]] for c in sorted(r["clientes"], key=lambda c: -c[SIN_EXAMEN]) if c[SIN_EXAMEN]]
-    if sin:
-        partes.append(_tabla("Clientes con personas sin examen registrado", sin, ["Cliente", "Sin examen", "Personas"]))
-        partes.append(f"<p>En total son <b>{e[SIN_EXAMEN]}</b> personas sin examen registrado; el detalle está en el Excel adjunto.</p>")
-    if not urgentes and not e[POR_VENCER]:
+    if nunca:
+        filas = [[f"{u} · {c}", n] for (u, c), n in nunca.most_common()]
+        partes.append(_tabla("Sin examen vigente: no hay ninguno registrado, por cliente", filas, ["Cliente", "Personas"]))
+        partes.append(f"<p>En total son <b>{nunca.total()}</b> personas; el detalle está en el Excel adjunto.</p>")
+    if not e[SIN_VIGENTE] and not e[NO_APTO] and not e[POR_VENCER]:
         partes.append("<p>Todos tienen el examen vigente.</p>")
     if prog.hasta:
         partes.append(f'<p style="font-size:12px;color:#6b7280">Programación del {prog.desde:%d/%m/%Y} al {prog.hasta:%d/%m/%Y}.</p>')

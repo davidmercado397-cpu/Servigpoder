@@ -18,6 +18,9 @@ ASIGNADA, ARMERILLO, POR_RESOLVER = "asignada", "armerillo", "por_resolver"
 # De dónde salió la ubicación del arma: del PODER del archivo o confirmada por una persona
 POR_PODER, MANUAL = "poder", "manual"
 
+# A quién le exige el examen un arma: a toda su ubicación (57, 57-1, 57A…) o solo a su puesto exacto
+POR_UBICACION, POR_PUESTO = "ubicacion", "puesto"
+
 APTO, NO_APTO, NO_ASISTIO, AGENDADA, CANCELADA = "apto", "no_apto", "no_asistio", "agendada", "cancelada"
 ARCHIVO, PLATAFORMA = "archivo", "plataforma"
 
@@ -126,6 +129,7 @@ class ArmConfig(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     dias_aviso: Mapped[int] = mapped_column(Integer, default=30)
+    alcance: Mapped[str] = mapped_column(String(10), default=POR_UBICACION, server_default=POR_UBICACION)
     # Programación que cuenta: desde estos días atrás en adelante
     dias_programacion: Mapped[int] = mapped_column(Integer, default=15)
     correos: Mapped[str] = mapped_column(Text, default="")

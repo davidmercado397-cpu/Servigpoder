@@ -22,7 +22,7 @@ export default function TableroArmados() {
     <div className="max-w-6xl space-y-5">
       <Titulo>Personal en puestos armados</Titulo>
       <p className="-mt-4 text-sm text-slate-500">
-        {p.hasta ? <>Personas con turno en ubicaciones con arma, según la programación del {fecha(p.desde)} al {fecha(p.hasta)} de Capacidad operativa.</>
+        {p.hasta ? <>Personas con turno en {t.alcance === "puesto" ? "los puestos exactos que tienen arma" : "ubicaciones con arma"}, según la programación del {fecha(p.desde)} al {fecha(p.hasta)} de Capacidad operativa.</>
           : "Todavía no hay programación cargada en Capacidad operativa."}
       </p>
 
@@ -31,6 +31,8 @@ export default function TableroArmados() {
         {!t.cargas.armas && <Alerta tipo="info">Empiece por subir el control de armamento en <Link className="font-semibold underline" href="/armados/archivos">Archivos</Link>.</Alerta>}
         {t.armas.por_resolver > 0 && <Alerta tipo="info">Hay <b>{t.armas.por_resolver}</b> armas sin ubicación: sus puestos no se están controlando.{" "}
           <Link className="font-semibold underline" href="/armados/armas?estado=por_resolver">Resolverlas</Link></Alerta>}
+        {t.alcance === "puesto" && t.armas.sin_puesto > 0 && <Alerta tipo="info">A <b>{t.armas.sin_puesto}</b> armas les falta el puesto exacto: mientras tanto cuentan para toda su ubicación.{" "}
+          <Link className="font-semibold underline" href="/armados/armas?estado=sin_puesto">Decir el puesto</Link></Alerta>}
         {t.citas_sin_resultado > 0 && <Alerta tipo="info"><b>{t.citas_sin_resultado}</b> citas ya pasaron y no tienen resultado.{" "}
           <Link className="font-semibold underline" href="/armados/agendamientos?vista=sin_resultado">Registrar los resultados</Link></Alerta>}
         {t.sin_contrato > 0 && <Alerta tipo="info"><b>{t.sin_contrato}</b> personas programadas en puestos armados no aparecen en los contratos activos.{" "}

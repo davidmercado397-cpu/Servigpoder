@@ -139,13 +139,14 @@ def test_armas_contra_la_base_comercial(admin, base):
     assert {a["codigo"]: a["puesto"] for a in admin.get(f"{API}/armas").json()["data"]} == {"ARM-001": "57-4", "ARM-004": "257-12A"}
 
 
-def test_poder_dudoso_queda_por_resolver(admin, base):
+def test_primero_el_poder_y_luego_el_nombre(admin, base):
     filas = [("ARM-1", "A", "CALI", "57", "COMFAMILIAR", "PARQUE"),  # el código es de otro cliente
              ("ARM-2", "B", "CALI", "999 1", "COMFAMILIAR", "PARQUE"), ("ARM-3", "C", "PASTO", "257 99", "COMFAMILIAR", "NUEVO"),
              ("ARM-4", "D", "PASTO", "PENDIENTE", "COMFAMILIAR", "RONDERO")]
     _subir(admin, "armas", _armas(*filas))
     a = {x["codigo"]: x for x in admin.get(f"{API}/armas").json()["data"]}
-    assert a["ARM-1"]["estado"] == "por_resolver" and a["ARM-1"]["sugerida"]["codigo"] == "257" and "no se parece" in a["ARM-1"]["aviso"]
+    # Manda el PODER aunque el nombre no coincida; queda avisado para revisarlo
+    assert (a["ARM-1"]["estado"], a["ARM-1"]["puesto"]) == ("asignada", "57") and "no se parece" in a["ARM-1"]["aviso"]
     assert a["ARM-2"]["estado"] == "por_resolver" and "no existe" in a["ARM-2"]["aviso"]
     # El puesto no existe pero la ubicación sí: con la regla de familia alcanza
     assert a["ARM-3"]["estado"] == "asignada" and a["ARM-3"]["ubicacion"]["codigo"] == "257" and "se usó la ubicación 257" in a["ARM-3"]["aviso"]
@@ -291,3 +292,51 @@ def test_permisos(cargado, en_empresa):
     assert cargado.put(f"{API}/config", json={"dias_aviso": 30, "dias_programacion": 15, "correo_dia": 0, "correo_hora": 7}).status_code == 403
     with en_empresa("servigpoder") as s:
         assert s.query(ArmCita).count() == 1
+
+
+def test_revisar_solo_el_puesto_exacto(cargado, base):
+    """Configurable: por ubicación (57-4 cubre a 57A y 57-Z) o por puesto (solo 57-4)."""
+    conf = {"dias_aviso": 30, "dias_programacion": 15, "correo_dia": 0, "correo_hora": 7}
+    c = cargado.get(f"{API}/config/alcances").json()["data"]
+    assert (c["ubicacion"]["personas"], c["puesto"]["personas"], c["sin_puesto"]) == (4, 1, 0)
+    assert cargado.put(f"{API}/config", json={**conf, "alcance": "otro"}).status_code == 422
+    assert cargado.put(f"{API}/config", json={**conf, "alcance": "puesto"}).json()["data"]["alcance"] == "puesto"
+    assert _estados(cargado) == {"101": "vigente"}  # 57A y 57-Z no tienen arma propia
+    cap = "/api/capacidad/maestros/puestos"
+    r = cargado.get(cap).json()
+    puestos = {p["codigo"]: p for p in r["data"]}
+    assert r["meta"]["extra"]["alcance_arma"] == "puesto" and puestos["57-4"]["exige_examen"] and not puestos["57A"]["exige_examen"]
+    # Si a 57A le llega su propia arma, se revisa; «Lleva arma: sí» solo agrega ese puesto
+    _subir(cargado, "armas", _armas(*ARMAS, ("ARM-008", "S8", "CALI", "57 A", "BALCONES", "RONDA")))
+    assert set(_estados(cargado)) == {"101", "102"}
+    cargado.patch(f"{cap}/{puestos['57-Z']['id']}", json={"lleva_arma": "si"})
+    assert set(_estados(cargado)) == {"101", "102", "103"}
+    cargado.patch(f"{cap}/{puestos['57-4']['id']}", json={"lleva_arma": "no"})
+    assert set(_estados(cargado)) == {"102", "103"}
+
+
+def test_arma_sin_puesto_exacto_cuenta_para_toda_la_ubicacion(cargado, base):
+    conf = {"dias_aviso": 30, "dias_programacion": 15, "correo_dia": 0, "correo_hora": 7, "alcance": "puesto"}
+    cargado.put(f"{API}/config", json=conf)
+    _subir(cargado, "armas", _armas(("ARM-1", "A", "CALI", None, "BALCONES", "PUERTA 57A"), ("ARM-3", "C", "CALI", None, "LA NUBIA 1", "RONDA")))
+    armas = {a["codigo"]: a for a in cargado.get(f"{API}/armas").json()["data"]}
+    cargado.post(f"{API}/armas/confirmar", json={"ids": [a["id"] for a in armas.values()]})
+    # Solo se sabe la ubicación: nadie se queda sin revisar, y queda en la lista por precisar. La 3 tiene un solo puesto: no hace falta
+    assert set(_estados(cargado)) == {"101", "102", "103", "107"}
+    r = cargado.get(f"{API}/armas?estado=sin_puesto").json()
+    assert [a["codigo"] for a in r["data"]] == ["ARM-1"] and r["meta"]["extra"]["sin_puesto"] == 1
+    assert cargado.get(f"{API}/tablero").json()["data"]["armas"]["sin_puesto"] == 1
+    url, ubi = f"{API}/armas/{armas['ARM-1']['id']}", r["data"][0]["ubicacion"]["id"]
+    opciones = cargado.get(f"{url}/puestos?ubicacion_id={ubi}").json()["data"]
+    assert opciones[0]["codigo"] == "57A" and len(opciones) == 4  # primero el que se parece al lugar del archivo
+    assert cargado.put(url, json={"ubicacion_id": ubi, "puesto_id": base["90"].id}).status_code == 422
+    assert cargado.put(url, json={"ubicacion_id": ubi, "puesto_id": opciones[0]["id"]}).json()["data"]["puesto"] == "57A"
+    assert set(_estados(cargado)) == {"102"}
+    # La próxima carga del archivo recuerda el puesto
+    _subir(cargado, "armas", _armas(("ARM-1", "A", "CALI", None, "BALCONES", "PUERTA 57A")))
+    assert cargado.get(f"{API}/armas").json()["data"][0]["puesto"] == "57A"
+    # Con un PODER cuyo puesto no existe, primero salen los de código más cercano, no los de nombre parecido
+    _subir(cargado, "armas", _armas(("ARM-7", "Q", "PASTO", "257 12 B", "COMFAMILIAR", "PUESTO 257-10")))
+    q = cargado.get(f"{API}/armas").json()["data"][0]
+    opciones = cargado.get(f"{API}/armas/{q['id']}/puestos?ubicacion_id={q['ubicacion']['id']}").json()["data"]
+    assert [p["codigo"] for p in opciones] == ["257-12A", "257-10"]

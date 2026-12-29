@@ -1,7 +1,10 @@
 """El cruce: arma → ubicación → personas programadas → contrato activo → examen.
 
-Regla de familia: si una ubicación tiene un arma (o alguno de sus puestos se marcó «lleva arma» en Capacidad operativa),
-todos los puestos de esa ubicación exigen el examen, menos los que se marcaron «no». Cuenta cualquiera con turno ahí,
+A quién le exige el examen un arma se elige en la configuración (`alcance`):
+- por ubicación: a todos los puestos de su ubicación (si el arma está en 57-4, también a 57, 57-1, 57A…);
+- por puesto: solo a su puesto exacto. Un arma de la que solo se sabe la ubicación cuenta para toda la ubicación hasta que
+  se diga su puesto: es preferible revisar de más que dejar por fuera a alguien armado.
+En los dos, «Lleva arma» de Capacidad operativa agrega (sí) o saca (no) puestos a mano. Cuenta cualquiera con turno ahí,
 incluidos los relevos. La base comercial y la programación se leen en vivo de Capacidad operativa.
 """
 
@@ -10,10 +13,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.apps.armados.models import AGENDADA, APTO, ASIGNADA, NO_APTO, ArmArma, ArmCita, ArmConfig, ArmContrato, ArmExamen
+from app.apps.armados.models import AGENDADA, APTO, ASIGNADA, NO_APTO, POR_PUESTO, POR_UBICACION, ArmArma, ArmCita, ArmConfig, ArmContrato, ArmExamen
 from app.apps.armados.services.lectura import cedula as limpiar_cedula
 from app.apps.capacidad.models import ProgramacionCarga, ProgramacionDia, ProgramacionFila, Puesto, Ubicacion
 from app.apps.capacidad.models.maestros import TRABAJO
@@ -35,7 +38,7 @@ def configuracion(db: Session, crear: bool = False) -> ArmConfig:
     """La guardada o, si nadie la ha tocado, la de fábrica (consultarla no la crea)."""
     c = db.get(ArmConfig, 1)
     if c is None:
-        c = ArmConfig(id=1, dias_aviso=30, dias_programacion=15, correos="", correo_activo=False, correo_dia=0, correo_hora=7)
+        c = ArmConfig(id=1, dias_aviso=30, alcance=POR_UBICACION, dias_programacion=15, correos="", correo_activo=False, correo_dia=0, correo_hora=7)
         if crear:
             db.add(c)
     return c
@@ -50,21 +53,35 @@ def un_anio_despues(f: date) -> date:
 
 @dataclass
 class Exigencia:
-    """Qué ubicaciones exigen el examen y qué puestos quedaron por fuera a mano."""
+    """Qué exige el examen: ubicaciones completas, puestos exactos y los puestos que quedaron por fuera a mano."""
 
+    alcance: str
     ubicaciones: set[int]
-    armas: Counter
+    puestos: set[int]
     exentos: set[int]
 
     def aplica(self, ubicacion_id: int | None, puesto_id: int | None) -> bool:
-        return ubicacion_id in self.ubicaciones and puesto_id not in self.exentos
+        return puesto_id not in self.exentos and (ubicacion_id in self.ubicaciones or puesto_id in self.puestos)
 
 
-def exigencia(db: Session) -> Exigencia:
-    armas = Counter(db.scalars(select(ArmArma.ubicacion_id).where(
-        ArmArma.activa.is_(True), ArmArma.estado == ASIGNADA, ArmArma.ubicacion_id.is_not(None))))
+def exigencia(db: Session, alcance: str | None = None) -> Exigencia:
+    alcance = alcance or configuracion(db).alcance
+    # Si el puesto cambió de ubicación en la base comercial, manda la de hoy
+    armas = db.execute(select(func.coalesce(Puesto.ubicacion_id, ArmArma.ubicacion_id), ArmArma.puesto_id).select_from(ArmArma)
+                       .outerjoin(Puesto, Puesto.id == ArmArma.puesto_id)
+                       .where(ArmArma.activa.is_(True), ArmArma.estado == ASIGNADA, ArmArma.ubicacion_id.is_not(None))).all()
     marcados = db.execute(select(Puesto.id, Puesto.ubicacion_id, Puesto.lleva_arma, Puesto.activo).where(Puesto.lleva_arma.is_not(None))).all()
-    return Exigencia(set(armas) | {u for _, u, si, activo in marcados if si and activo}, armas, {p for p, _, si, _ in marcados if not si})
+    con_arma = [(u, p) for u, p in armas] + [(u, p) for p, u, si, activo in marcados if si and activo]
+    exentos = {p for p, _, si, _ in marcados if not si}
+    if alcance == POR_PUESTO:
+        return Exigencia(alcance, {u for u, p in con_arma if p is None}, {p for _, p in con_arma if p is not None}, exentos)
+    return Exigencia(alcance, {u for u, _ in con_arma}, set(), exentos)
+
+
+def sin_puesto_exacto():
+    """Condición: armas ubicadas de las que falta decir el puesto (si la ubicación tiene uno solo, no hace falta)."""
+    puestos = select(func.count()).select_from(Puesto).where(Puesto.ubicacion_id == ArmArma.ubicacion_id, Puesto.activo.is_(True)).correlate(ArmArma).scalar_subquery()
+    return and_(ArmArma.activa.is_(True), ArmArma.estado == ASIGNADA, ArmArma.ubicacion_id.is_not(None), ArmArma.puesto_id.is_(None), puestos > 1)
 
 
 @dataclass
@@ -115,11 +132,11 @@ def estado_examen(e: ArmExamen | None, hoy: date, dias_aviso: int) -> str:
     return POR_VENCER if e.vence <= hoy + timedelta(days=dias_aviso) else VIGENTE
 
 
-def evaluar(db: Session, hoy: date | None = None) -> tuple[list[dict], Programacion]:
+def evaluar(db: Session, hoy: date | None = None, alcance: str | None = None) -> tuple[list[dict], Programacion]:
     """Una ficha por persona con turno en un puesto que exige el examen, de lo más urgente a lo menos."""
     hoy = hoy or hoy_colombia()
     conf = configuracion(db)
-    exige = exigencia(db)
+    exige = exigencia(db, alcance)
     prog = programacion_vigente(db, hoy, conf.dias_programacion)
     ubicaciones = {u.id: u for u in db.scalars(select(Ubicacion))}
     por_codigo = {canonico(u.codigo): u.id for u in ubicaciones.values()}

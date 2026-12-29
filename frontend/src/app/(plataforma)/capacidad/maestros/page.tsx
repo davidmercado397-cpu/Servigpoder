@@ -158,12 +158,15 @@ function PuestosTab() {
   // Puestos marcados para cambiarles la ciudad a la vez (se conservan al pasar de página)
   const [marcados, setMarcados] = useState<Map<number, string>>(new Map());
   const [ciudadVarios, setCiudadVarios] = useState("");
+  // Validación Simetric: un arma exige el examen solo en su puesto (true) o en toda la ubicación
+  const [armaPorPuesto, setArmaPorPuesto] = useState(false);
 
   const cargar = useCallback(async () => {
     const params = new URLSearchParams({ q, orden: orden.campo, direccion: orden.direccion });
     const r = await apiEnvelope<Puesto[]>(`/capacidad/maestros/puestos?${params}&${pag.query}`);
     setPuestos(r.data ?? []);
     setMeta(metaDe(r));
+    setArmaPorPuesto(r.meta.extra?.alcance_arma === "puesto");
   }, [q, orden, pag.query]);
 
   function ordenar(campo: string) {
@@ -296,7 +299,7 @@ function PuestosTab() {
                   </button>
                 </th>
               ))}
-              <th title="Automático: según el control de armamento de Validación Simetric. Si una ubicación tiene arma, todos sus puestos exigen el examen">Lleva arma</th>
+              <th title="Automático: según el control de armamento de Validación Simetric.">Lleva arma</th>
               <th />
             </tr>
           </thead>
@@ -332,7 +335,7 @@ function PuestosTab() {
                     onChange={(e) => cambiarArma([p.id], e.target.value)}>
                     <option value="auto">Auto</option><option value="si">Sí</option><option value="no">No</option>
                   </select>
-                  {p.exige_examen && <span className="mt-0.5 block whitespace-nowrap text-xs font-medium text-amber-800" title="Su ubicación tiene arma: quien trabaje aquí debe tener el examen vigente">Exige examen</span>}
+                  {p.exige_examen && <span className="mt-0.5 block whitespace-nowrap text-xs font-medium text-amber-800" title="Quien trabaje aquí debe tener el examen Simetric vigente">Exige examen</span>}
                 </td>
                 <td>{puedeEditar && <button className="text-sm text-marca-600 hover:underline" onClick={() => {
                   setError(""); setEdicion({ id: p.id, codigo: p.codigo, descripcion: p.descripcion, ciudad: p.ciudad_manual ?? "" });
@@ -344,7 +347,7 @@ function PuestosTab() {
         <Paginador meta={meta} onPagina={pag.setPagina} onTamano={pag.setTamano} />
       </div>
       <p className="text-xs text-slate-500">{(meta?.total ?? 0).toLocaleString("es-CO")} puestos. Un puesto inactivo no se proyecta al mes siguiente; uno excluido no entra al control.
-        <b>Lleva arma:</b> «Automático» sigue el control de armamento; con «Sí» toda la ubicación exige el examen, y con «No» ese puesto queda por fuera.
+        <b>Lleva arma:</b> «Automático» sigue el control de armamento; con «Sí» {armaPorPuesto ? "ese puesto" : "toda la ubicación"} exige el examen, y con «No» ese puesto queda por fuera.
         Lo corregido con «Editar» (código, descripción y ciudad, marcado con ✎) manda sobre lo que llega al importar la matriz o la programación de SIESA.</p>
     </div>
   );

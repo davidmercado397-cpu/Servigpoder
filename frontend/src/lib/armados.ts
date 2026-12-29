@@ -16,13 +16,17 @@ export type Arma = {
   ciudad: string; poder: string; cliente: string; lugar: string; estado: "asignada" | "armerillo" | "por_resolver"; origen: "" | "poder" | "manual";
   ubicacion: UbicacionBase | null; puesto: string | null; sugerida: UbicacionBase | null; aviso: string;
 };
+export type Alcance = "ubicacion" | "puesto";
 export type TipoCarga = "armas" | "contratos" | "examenes";
 export type Conteo = Record<EstadoExamen, number> & { total: number };
 export type Tablero = {
   personas: number; estados: Record<EstadoExamen, number>; agendados: number; sin_contrato: number; hoy: string; dias_aviso: number;
   ciudades: (Conteo & { ciudad: string })[]; clientes: (Conteo & { ubicacion: string; cliente: string })[];
   programacion: { desde: string | null; hasta: string | null; cargada_en: string | null; vieja: boolean };
-  armas: { total: number; asignadas: number; armerillo: number; por_resolver: number }; citas_sin_resultado: number;
+  /** A quién le exige el examen un arma: a toda su ubicación o solo a su puesto exacto */
+  alcance: Alcance;
+  /** sin_puesto: ubicadas de las que falta decir el puesto exacto */
+  armas: { sin_puesto: number; total: number; asignadas: number; armerillo: number; por_resolver: number }; citas_sin_resultado: number;
   cargas: Partial<Record<TipoCarga, { archivo: string; cargado_en: string; resumen: Record<string, number> }>>;
 };
 

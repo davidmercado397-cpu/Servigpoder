@@ -13,7 +13,7 @@ const MENU: GrupoMenu[] = [
     { href: "/armados/armas", texto: "Armas", icono: Crosshair, permiso: "armados.ver" },
     { href: "/armados/archivos", texto: "Archivos", icono: FolderUp, permiso: "armados.ver" },
   ] },
-  { grupo: "Configuración", items: [{ href: "/armados/configuracion", texto: "Alertas y correo", icono: Settings2, permiso: "armados.ver" }] },
+  { grupo: "Configuración", items: [{ href: "/armados/configuracion", texto: "Revisión y correo", icono: Settings2, permiso: "armados.ver" }] },
 ];
 
 export default function ArmadosLayout({ children }: { children: React.ReactNode }) {

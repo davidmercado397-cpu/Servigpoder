@@ -44,7 +44,7 @@ def listar_puestos(db: DbSession, p: Paginacion, q: str = Query("", max_length=1
     exige = exigencia(db)
     for x in puestos:
         x.exige_examen = exige.aplica(x.ubicacion_id, x.id)
-    return ok(puestos, **meta)
+    return ok(puestos, **meta, alcance_arma=exige.alcance)
 
 
 LLEVA_ARMA = {"auto": None, "si": True, "no": False}

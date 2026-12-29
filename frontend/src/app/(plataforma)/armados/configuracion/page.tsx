@@ -1,13 +1,19 @@
 "use client";
 
 import { Send } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Alerta, Titulo } from "@/components/ui";
 import { api, mensajeError } from "@/lib/api";
-import { fechaHora } from "@/lib/armados";
+import { fechaHora, type Alcance } from "@/lib/armados";
 import { usePermiso } from "@/lib/sesion";
 
-type Config = { dias_aviso: number; dias_programacion: number; correos: string; correo_activo: boolean; correo_dia: number; correo_hora: number; proximo_envio: string | null; correo_configurado: boolean };
+type Config = { alcance: Alcance; dias_aviso: number; dias_programacion: number; correos: string; correo_activo: boolean; correo_dia: number; correo_hora: number; proximo_envio: string | null; correo_configurado: boolean };
+type Comparacion = Record<Alcance, { personas: number; sin_examen: number; por_vencer: number; vencido: number; no_apto: number }> & { sin_puesto: number };
+const ALCANCES: [Alcance, string, string][] = [
+  ["ubicacion", "Toda la ubicación", "Si hay un arma en el 290-1, revisa a todos los del 290: 290, 290-1, 290-2, 290A…"],
+  ["puesto", "Solo el puesto exacto", "Si hay un arma en el 290-1, revisa solo el 290-1. El 290-2 se revisa si también tiene arma."],
+];
 type Envio = { id: number; destinatarios: string; automatico: boolean; error: string; enviado_en: string };
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 const hora12 = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "a. m." : "p. m."}`;
@@ -19,9 +25,11 @@ export default function ConfiguracionArmados() {
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [msg, setMsg] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [comparacion, setComparacion] = useState<Comparacion | null>(null);
   const cargarEnvios = useCallback(() => { api<Envio[]>("/armados/correo/envios").then(setEnvios).catch(() => {}); }, []);
   useEffect(() => {
     api<Config>("/armados/config").then((x) => { setG(x); setC(x); }).catch((e) => setMsg({ tipo: "error", texto: mensajeError(e) }));
+    api<Comparacion>("/armados/config/alcances").then(setComparacion).catch(() => {});
     cargarEnvios();
   }, [cargarEnvios]);
   if (!c || !g) return msg ? <Alerta>{msg.texto}</Alerta> : <p className="text-sm text-slate-500">Cargando…</p>;
@@ -46,9 +54,27 @@ export default function ConfiguracionArmados() {
   }
   return (
     <div className="max-w-3xl space-y-5">
-      <Titulo>Alertas y correo</Titulo>
+      <Titulo>Revisión y correo</Titulo>
       {msg && <Alerta tipo={msg.tipo}>{msg.texto}</Alerta>}
       <fieldset disabled={!puede} className="space-y-5">
+        <section className="tarjeta space-y-3 p-5">
+          <div><h2 className="font-semibold text-slate-900">A quién se revisa cuando un puesto tiene arma</h2>
+            <p className="text-sm text-slate-500">Se puede cambiar cuando quiera; el tablero, las listas y el correo se recalculan de una vez.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ALCANCES.map(([v, titulo, ayuda]) => {
+              const x = comparacion?.[v];
+              return (
+                <label key={v} className={`cursor-pointer rounded-lg border p-4 ${c.alcance === v ? "border-marca-600 bg-marca-50 ring-1 ring-marca-600" : "border-slate-200 hover:bg-slate-50"}`}>
+                  <span className="flex items-center gap-2 font-semibold text-slate-800"><input type="radio" name="alcance" checked={c.alcance === v} onChange={() => setC({ ...c, alcance: v })} /> {titulo}</span>
+                  <span className="mt-1 block text-sm text-slate-600">{ayuda}</span>
+                  {x && <span className="mt-2 block text-sm text-slate-600"><b className="text-slate-800">{x.personas.toLocaleString("es-CO")}</b> personas hoy: {x.sin_examen + x.vencido + x.no_apto} sin examen vigente y {x.por_vencer} por vencer</span>}
+                </label>
+              );
+            })}
+          </div>
+          {c.alcance === "puesto" && !!comparacion?.sin_puesto && <Alerta tipo="info">A <b>{comparacion.sin_puesto}</b> armas les falta el puesto exacto. Mientras no se diga, cuentan para toda su ubicación, para no dejar a nadie
+            armado sin revisar. Se precisan en <Link className="font-semibold underline" href="/armados/armas?estado=sin_puesto">Armas → Falta el puesto</Link>.</Alerta>}
+        </section>
         <section className="tarjeta grid gap-4 p-5 sm:grid-cols-2">
           <div><label className="label">Avisar con cuántos días de anticipación</label>
             <input type="number" min={1} max={180} className="input w-28" value={c.dias_aviso} onChange={(e) => setC({ ...c, dias_aviso: Number(e.target.value) })} />

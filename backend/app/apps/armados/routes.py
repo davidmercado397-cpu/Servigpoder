@@ -12,12 +12,12 @@ from sqlalchemy import func, or_, select
 
 from app.api.deps import DbSession, require
 from app.apps.armados.models import (
-    AGENDADA, ARMERILLO, ASIGNADA, CANCELADA, MANUAL, PLATAFORMA, POR_RESOLVER, ArmArma, ArmCarga, ArmCita, ArmContrato,
+    AGENDADA, ARMERILLO, ASIGNADA, CANCELADA, MANUAL, PLATAFORMA, POR_PUESTO, POR_RESOLVER, POR_UBICACION, ArmArma, ArmCarga, ArmCita, ArmContrato,
     ArmEnvio, ArmExamen,
 )
 from app.apps.armados.services import armas as svc_armas
 from app.apps.armados.services import correo_semanal, cruce, examenes, lectura
-from app.apps.capacidad.models import ProgramacionFila, Ubicacion
+from app.apps.capacidad.models import ProgramacionFila, Puesto, Ubicacion
 from app.core import correo
 from app.core.auditoria import auditar
 from app.core.paginacion import Paginacion, paginar_consulta, paginar_lista
@@ -45,7 +45,8 @@ def tablero(db: DbSession, _=Depends(require(VER))):
     return ok({
         **cruce.resumen(personas), "hoy": hoy.isoformat(), "dias_aviso": cruce.configuracion(db).dias_aviso,
         "programacion": {"desde": prog.desde, "hasta": prog.hasta, "cargada_en": prog.cargada_en, "vieja": prog.hasta is not None and prog.hasta < hoy},
-        "armas": {"total": sum(armas.values()), "asignadas": armas.get(ASIGNADA, 0), "armerillo": armas.get(ARMERILLO, 0), "por_resolver": armas.get(POR_RESOLVER, 0)},
+        "alcance": cruce.configuracion(db).alcance,
+        "armas": {"sin_puesto": db.scalar(select(func.count()).select_from(ArmArma).where(cruce.sin_puesto_exacto())) or 0, "total": sum(armas.values()), "asignadas": armas.get(ASIGNADA, 0), "armerillo": armas.get(ARMERILLO, 0), "por_resolver": armas.get(POR_RESOLVER, 0)},
         "citas_sin_resultado": db.scalar(select(func.count()).select_from(ArmCita).where(ArmCita.estado == AGENDADA, ArmCita.fecha < hoy)) or 0,
         "cargas": _ultimas_cargas(db)})
 
@@ -288,12 +289,14 @@ def _arma_out(a: ArmArma) -> dict:
 
 
 @router.get("/armas", response_model=ApiResponse[list[dict]])
-def armas(db: DbSession, p: Paginacion, estado: str = Query("", pattern="^(|asignada|armerillo|por_resolver)$"), q: str = Query("", max_length=100),
+def armas(db: DbSession, p: Paginacion, estado: str = Query("", pattern="^(|asignada|armerillo|por_resolver|sin_puesto)$"), q: str = Query("", max_length=100),
           _=Depends(require(VER))):
     c = select(ArmArma).outerjoin(Ubicacion, Ubicacion.id == ArmArma.ubicacion_id).where(ArmArma.activa.is_(True)).order_by(ArmArma.codigo, ArmArma.id)
     huerfana = (ArmArma.estado == ASIGNADA) & ArmArma.ubicacion_id.is_(None)
     if estado == POR_RESOLVER:
         c = c.where(or_(ArmArma.estado == POR_RESOLVER, huerfana))
+    elif estado == "sin_puesto":
+        c = c.where(cruce.sin_puesto_exacto())
     elif estado:
         c = c.where(ArmArma.estado == estado, ~huerfana)
     if q.strip():
@@ -301,7 +304,8 @@ def armas(db: DbSession, p: Paginacion, estado: str = Query("", pattern="^(|asig
         c = c.where(or_(ArmArma.codigo.ilike(x), ArmArma.serie.ilike(x), ArmArma.cliente.ilike(x), ArmArma.poder.ilike(x), ArmArma.ciudad.ilike(x),
                         Ubicacion.codigo.ilike(x), Ubicacion.nombre.ilike(x)))
     items, meta = paginar_consulta(db, c, p)
-    return ok([_arma_out(a) for a in items], **meta,
+    return ok([_arma_out(a) for a in items], **meta, alcance=cruce.configuracion(db).alcance,
+              sin_puesto=db.scalar(select(func.count()).select_from(ArmArma).where(cruce.sin_puesto_exacto())) or 0,
               sugeridas=db.scalar(select(func.count()).select_from(ArmArma).where(
                   ArmArma.activa.is_(True), ArmArma.estado == POR_RESOLVER, ArmArma.sugerida_id.is_not(None))) or 0)
 
@@ -317,15 +321,26 @@ def ubicaciones(db: DbSession, q: str = Query("", max_length=100), _=Depends(req
 class UbicarIn(BaseModel):
     # None = en armerillo
     ubicacion_id: int | None
+    # El puesto exacto dentro de la ubicación; None = no se sabe
+    puesto_id: int | None = None
 
 
 class ConfirmarIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000)
 
 
-def _confirmar(a: ArmArma, ubicacion_id: int | None) -> None:
+@router.get("/armas/{arma_id}/puestos", response_model=ApiResponse[list[dict]])
+def puestos_del_arma(arma_id: int, db: DbSession, ubicacion_id: int = Query(), _=Depends(require(VER))):
+    """Puestos de una ubicación para decir en cuál está el arma; primero los que más se parecen al lugar del archivo."""
+    a = db.get(ArmArma, arma_id)
+    if a is None:
+        raise ApiError(404, "Arma no encontrada")
+    return ok([{"id": p.id, "codigo": p.codigo, "descripcion": p.descripcion} for p in svc_armas.puestos_para(db, a, ubicacion_id)])
+
+
+def _confirmar(a: ArmArma, ubicacion_id: int | None, puesto_id: int | None = None) -> None:
     a.estado, a.origen = ASIGNADA if ubicacion_id else ARMERILLO, MANUAL
-    a.ubicacion_id, a.puesto_id, a.sugerida_id, a.aviso = ubicacion_id, None, None, ""
+    a.ubicacion_id, a.puesto_id, a.sugerida_id, a.aviso = ubicacion_id, puesto_id, None, ""
 
 
 @router.put("/armas/{arma_id}", response_model=ApiResponse[dict])
@@ -336,8 +351,11 @@ def ubicar_arma(arma_id: int, data: UbicarIn, request: Request, db: DbSession, a
     u = db.get(Ubicacion, data.ubicacion_id) if data.ubicacion_id is not None else None
     if data.ubicacion_id is not None and u is None:
         raise ApiError(404, "Ubicación no encontrada")
-    _confirmar(a, u.id if u else None)
-    auditar(db, request, "armados_arma_ubicada", actual.id, serie=a.serie, codigo=a.codigo, ubicacion=u.codigo if u else "armerillo")
+    p = db.get(Puesto, data.puesto_id) if data.puesto_id is not None else None
+    if data.puesto_id is not None and (p is None or u is None or p.ubicacion_id != u.id):
+        raise ApiError(422, "Ese puesto no es de la ubicación elegida")
+    _confirmar(a, u.id if u else None, p.id if p else None)
+    auditar(db, request, "armados_arma_ubicada", actual.id, serie=a.serie, codigo=a.codigo, ubicacion=u.codigo if u else "armerillo", puesto=p.codigo if p else None)
     db.commit()
     db.refresh(a)
     return ok(_arma_out(a))
@@ -387,6 +405,7 @@ async def cargar(tipo: Literal["armas", "contratos", "examenes"], request: Reque
 # --- Configuración y correo ---------------------------------------------------------------------------------
 
 class ConfigIn(BaseModel):
+    alcance: Literal["ubicacion", "puesto"] = "ubicacion"
     dias_aviso: int = Field(ge=1, le=180)
     dias_programacion: int = Field(ge=0, le=60)
     correos: str = Field(default="", max_length=2000)
@@ -399,13 +418,23 @@ def _config_out(c) -> dict:
     proximo = None
     if c.correo_activo and c.correos:
         proximo = correo_semanal.momento_de_envio(c, datetime.now(timezone.utc)) + timedelta(days=7)
-    return {"dias_aviso": c.dias_aviso, "dias_programacion": c.dias_programacion, "correos": c.correos, "correo_activo": c.correo_activo,
+    return {"alcance": c.alcance, "dias_aviso": c.dias_aviso, "dias_programacion": c.dias_programacion, "correos": c.correos, "correo_activo": c.correo_activo,
             "correo_dia": c.correo_dia, "correo_hora": c.correo_hora, "proximo_envio": proximo, "correo_configurado": correo.configurado()}
 
 
 @router.get("/config", response_model=ApiResponse[dict])
 def ver_config(db: DbSession, _=Depends(require(VER))):
     return ok(_config_out(cruce.configuracion(db)))
+
+
+@router.get("/config/alcances", response_model=ApiResponse[dict])
+def comparar_alcances(db: DbSession, _=Depends(require(VER))):
+    """Cuántas personas se revisarían con cada opción, para decidir antes de cambiarla."""
+    out = {}
+    for alcance in (POR_UBICACION, POR_PUESTO):
+        r = cruce.resumen(cruce.evaluar(db, alcance=alcance)[0])
+        out[alcance] = {"personas": r["personas"], **r["estados"]}
+    return ok({**out, "sin_puesto": db.scalar(select(func.count()).select_from(ArmArma).where(cruce.sin_puesto_exacto())) or 0})
 
 
 @router.put("/config", response_model=ApiResponse[dict])

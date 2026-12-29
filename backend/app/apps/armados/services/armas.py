@@ -1,8 +1,8 @@
 """Ubicar cada arma en la base comercial de Capacidad operativa.
 
 El PODER del control de armamento viene escrito de muchas formas ('257 10', '257.10', '47-1 A', '49 J'). Los espacios,
-puntos y guiones separan partes del código. Lo que no se pueda ubicar por el PODER se sugiere por el nombre del cliente y lo
-confirma una persona; la próxima carga recuerda esa confirmación por el número de serie, salvo que el arma se haya movido
+puntos y guiones separan partes del código. Manda el PODER: si existe en la base comercial, el arma queda ahí aunque el cliente
+no se parezca (con un aviso). Solo sin PODER, o si ese código no existe, se sugiere por el nombre del cliente y lo confirma una persona; la próxima carga recuerda esa confirmación por el número de serie, salvo que el arma se haya movido
 (el archivo trae otro PODER, cliente o lugar).
 """
 
@@ -19,6 +19,7 @@ from app.apps.armados.models import ARMERILLO, ASIGNADA, MANUAL, POR_PODER, POR_
 from app.apps.armados.services.lectura import normal
 from app.apps.capacidad.models import ProgramacionCarga, ProgramacionFila, Puesto, PuestoEquivalencia, Ubicacion
 from app.apps.capacidad.services.codigos import canonico
+from app.apps.reporte.services.lector import clave_natural
 
 # Palabras que no distinguen a un cliente de otro
 VACIAS = set("DE DEL LA LAS EL LOS Y EN A SA SAS LTDA CR CC C R S PH CONJUNTO RESIDENCIAL RESIDENCIDENCIAL CONDOMINIO EDIFICIO PARCELACION "
@@ -126,16 +127,33 @@ class Ubicador:
             a.sugerida_id = u.id if u else None
             a.aviso = f"El PODER {a.poder} no existe en la base comercial"
             return
-        if palabras(a.cliente) and self.parecido(a.cliente, a.ciudad, ubicacion) < OTRO_CLIENTE:
-            otra = self.sugerir(a.cliente, a.ciudad)
-            a.sugerida_id = (otra or ubicacion).id
-            a.aviso = f"El PODER {a.poder} es de {ubicacion.nombre}, que no se parece al cliente del archivo"[:300]
-            return
         a.estado, a.origen, a.ubicacion_id, a.puesto_id = ASIGNADA, POR_PODER, ubicacion.id, puesto.id if puesto else None
-        if puesto is None and codigo != canonico(ubicacion.codigo):
+        if palabras(a.cliente) and self.parecido(a.cliente, a.ciudad, ubicacion) < OTRO_CLIENTE:
+            a.aviso = f"Se ubicó por el PODER {a.poder}, pero ese código es de {ubicacion.nombre}, que no se parece al cliente del archivo: revísela"[:300]
+        elif puesto is None and codigo != canonico(ubicacion.codigo):
             a.aviso = f"El puesto {a.poder} no existe en la base comercial; se usó la ubicación {ubicacion.codigo}"
         elif puesto is not None and not puesto.activo:
             a.aviso = f"El puesto {puesto.codigo} está inactivo en la base comercial"
+
+
+def puestos_para(db: Session, a: ArmArma, ubicacion_id: int) -> list[Puesto]:
+    """Los puestos activos de una ubicación: primero los de código más cercano al PODER del archivo (257 30 A → 257-30) y luego
+    los que más se parecen al lugar y al cliente que dice."""
+    poder = codigo_poder(a.poder).split("-") if re.search(r"\d", a.poder) else []
+
+    def cercania(codigo: str) -> int:
+        """Cuántas partes del código, desde el principio, son iguales a las del PODER."""
+        n = 0
+        for x, y in zip(poder, canonico(codigo).split("-")):
+            if x != y:
+                break
+            n += 1
+        return n
+
+    comunes = lambda t: {"PUERTA" if p == "PORTERIA" else "RONDA" if p == "RONDERO" else p for p in palabras(t)}  # noqa: E731
+    lugar = comunes(f"{a.lugar} {a.cliente}")
+    puestos = list(db.scalars(select(Puesto).where(Puesto.ubicacion_id == ubicacion_id, Puesto.activo.is_(True))))
+    return sorted(puestos, key=lambda p: (-cercania(p.codigo), -sum(1 for x in lugar if any(_parecidas(x, y) for y in comunes(p.descripcion))), clave_natural(p.codigo)))
 
 
 CAMPOS = ("codigo", "clase", "marca", "calibre", "tipo_permiso", "permiso", "ciudad", "poder", "cliente", "lugar")

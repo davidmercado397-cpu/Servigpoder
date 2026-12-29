@@ -36,7 +36,7 @@ def _f(iso: str | None) -> str:
 def excel(personas: list[dict]) -> bytes:
     buf = BytesIO()
     libro = xlsxwriter.Workbook(buf, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
-    hoja = libro.add_worksheet("Personal armado")
+    hoja = libro.add_worksheet("Validación Simetric")
     titulo = libro.add_format({"bold": True, "bg_color": "#0f2d5c", "font_color": "#ffffff", "border": 1})
     fecha = libro.add_format({"num_format": "dd/mm/yyyy"})
     colores = {e: libro.add_format({"bg_color": c}) for e, c in
@@ -116,9 +116,9 @@ def enviar(db: Session, empresa: str | None, automatico: bool = False) -> ArmEnv
         r = resumen(personas)
         envio.resumen = {"personas": r["personas"], "agendados": r["agendados"], **r["estados"]}
         hoy = hoy_colombia()
-        html, imagenes = correo.plantilla(db, "Exámenes del personal armado", _cuerpo(personas, prog, conf, r), empresa)
-        m = correo.Mensaje(para, f"Personal armado: exámenes vencidos y por vencer · {hoy:%d/%m/%Y}", html, imagenes=imagenes,
-                           adjuntos={f"personal_armado_{hoy:%Y-%m-%d}.xlsx": (excel(personas), XLSX)})
+        html, imagenes = correo.plantilla(db, "Validación Simetric · personal en puestos armados", _cuerpo(personas, prog, conf, r), empresa)
+        m = correo.Mensaje(para, f"Validación Simetric: exámenes vencidos y por vencer · {hoy:%d/%m/%Y}", html, imagenes=imagenes,
+                           adjuntos={f"validacion_simetric_{hoy:%Y-%m-%d}.xlsx": (excel(personas), XLSX)})
         envio.error = (correo.enviar([m])[0] or "")[:400]
     db.add(envio)
     db.flush()

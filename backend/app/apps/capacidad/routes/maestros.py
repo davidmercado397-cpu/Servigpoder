@@ -58,7 +58,7 @@ class ArmaVarios(BaseModel):
 @router.post("/puestos/arma", response_model=ApiResponse[dict])
 def cambiar_arma_varios(data: ArmaVarios, request: Request, db: DbSession,
                         actual: Usuario = Depends(require("capacidad.maestros.gestionar"))):
-    """Marca si varios puestos llevan arma: lo usa el desarrollo «Personal armado» de inmediato."""
+    """Marca si varios puestos llevan arma: lo usa el desarrollo «Validación Simetric» de inmediato."""
     puestos = list(db.scalars(select(Puesto).where(Puesto.id.in_(set(data.ids)))).unique())
     if len(puestos) != len(set(data.ids)):
         raise ApiError(404, "Algunos puestos no existen")

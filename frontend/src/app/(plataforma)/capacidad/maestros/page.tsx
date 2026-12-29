@@ -214,7 +214,7 @@ function PuestosTab() {
     cargar();
   }
 
-  /** «Lleva arma»: lo usa el desarrollo Personal armado de inmediato */
+  /** «Lleva arma»: lo usa el desarrollo Validación Simetric de inmediato */
   async function cambiarArma(ids: number[], valor: string) {
     setError("");
     try {
@@ -296,7 +296,7 @@ function PuestosTab() {
                   </button>
                 </th>
               ))}
-              <th title="Automático: según el control de armamento de Personal armado. Si una ubicación tiene arma, todos sus puestos exigen el examen">Lleva arma</th>
+              <th title="Automático: según el control de armamento de Validación Simetric. Si una ubicación tiene arma, todos sus puestos exigen el examen">Lleva arma</th>
               <th />
             </tr>
           </thead>

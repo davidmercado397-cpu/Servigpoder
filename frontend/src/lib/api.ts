@@ -98,7 +98,7 @@ export type Puesto = {
   id: number; codigo: string; descripcion: string; tipo: string; excluido: boolean; activo: boolean; ubicacion: Ubicacion;
   /** Ciudad (centro de operación) del puesto: la corregida a mano o la de la ubicación */
   ciudad?: string | null; ciudad_manual?: string | null; descripcion_manual?: boolean;
-  /** Personal armado: lo marcado a mano (null = automático) y si hoy el puesto exige el examen */
+  /** Validación Simetric: lo marcado a mano (null = automático) y si hoy el puesto exige el examen */
   lleva_arma?: boolean | null; exige_examen?: boolean | null;
 };
 export type Turno = { codigo: string; descripcion: string; clase: string; franjas: { inicio: string; fin: string }[] };

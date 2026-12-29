@@ -1,4 +1,4 @@
-"""Personal armado: tablero, personal, agendamientos, armas, cargas y correo semanal."""
+"""Validación Simetric: tablero, personal, agendamientos, armas, cargas y correo semanal."""
 
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -25,7 +25,7 @@ from app.core.rate_limit import limitar
 from app.core.respuestas import ApiError, ApiResponse, ok
 from app.models import Usuario
 
-router = APIRouter(prefix="/armados", tags=["personal armado"])
+router = APIRouter(prefix="/armados", tags=["validación simetric"])
 VER, CARGAR, AGENDAR, CONFIGURAR = "armados.ver", "armados.cargar", "armados.agendar", "armados.configurar"
 HORA = r"^$|^([01]\d|2[0-3]):[0-5]\d$"
 
@@ -71,7 +71,7 @@ def personal_excel(request: Request, db: DbSession, f: Filtros = Depends(), actu
     auditar(db, request, "armados_excel", actual.id, personas=len(personas), filtros={k: v for k, v in f.valores.items() if v})
     db.commit()
     return StreamingResponse(BytesIO(contenido), media_type=correo_semanal.XLSX,
-                             headers={"Content-Disposition": f'attachment; filename="personal_armado_{cruce.hoy_colombia():%Y-%m-%d}.xlsx"'})
+                             headers={"Content-Disposition": f'attachment; filename="validacion_simetric_{cruce.hoy_colombia():%Y-%m-%d}.xlsx"'})
 
 
 def _examen_out(e: ArmExamen) -> dict:

@@ -1,4 +1,4 @@
-/** Tipos y utilidades de Personal armado. */
+/** Tipos y utilidades de Validación Simetric. */
 export type EstadoExamen = "no_apto" | "vencido" | "sin_examen" | "por_vencer" | "vigente";
 export type Cita = {
   id: number; cedula: string; nombre: string; fecha: string; hora: string; sede: string; nota: string;

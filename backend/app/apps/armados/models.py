@@ -1,4 +1,4 @@
-"""Personal armado. Todas las tablas llevan el prefijo `arm_`.
+"""Validación Simetric. Todas las tablas llevan el prefijo `arm_`.
 
 Quién está en una ubicación con arma letal y si tiene vigente el examen (Simetric). La base comercial (ubicaciones y
 puestos) y la programación NO se copian: se leen en vivo de las tablas de Capacidad operativa.

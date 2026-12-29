@@ -407,7 +407,7 @@ puesto: lo que se pacta con el cliente a nivel de contrato y el software contabl
   de horas y bolsas internas de publicidad y representación). El motor (`services/calculo.py`) está probado
   contra los valores del Excel de Palmaseca.
 
-## Personal armado
+## Validación Simetric
 
 Quién está en un puesto con arma letal y si tiene vigente el examen Simetric (un año). Empresa Servigpoder, código `armados`,
 tablas `arm_`.

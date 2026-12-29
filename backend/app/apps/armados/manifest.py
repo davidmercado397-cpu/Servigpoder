@@ -11,8 +11,8 @@ PERMISOS: dict[str, tuple[str, str]] = {
 }
 
 ROLES_BASE: dict[str, tuple[str, list[str]]] = {
-    "Personal armado": ("Personal armado: sube los archivos, agenda exámenes, registra resultados y configura el correo", list(PERMISOS)),
-    "Consulta personal armado": ("Personal armado: solo consulta", ["armados.ver"]),
+    "Validación Simetric": ("Validación Simetric: sube los archivos, agenda exámenes, registra resultados y configura el correo", list(PERMISOS)),
+    "Consulta Validación Simetric": ("Validación Simetric: solo consulta", ["armados.ver"]),
 }
 
 
@@ -30,7 +30,7 @@ def _tarea(db: Session, empresa: str) -> None:
 
 APP = App(
     codigo="armados",
-    nombre="Personal armado",
+    nombre="Validación Simetric",
     descripcion="Quién está en un puesto con arma letal y si tiene vigente el examen Simetric: alertas, agendamientos y resultados.",
     icono="crosshair",
     color="#b45309",

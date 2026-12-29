@@ -1,4 +1,4 @@
-"""Personal armado: PODER de las armas contra la base comercial, regla de familia, exámenes, agendamientos y correo semanal."""
+"""Validación Simetric: PODER de las armas contra la base comercial, regla de familia, exámenes, agendamientos y correo semanal."""
 
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -282,7 +282,7 @@ def test_programacion_repetida_toma_la_ultima_carga(cargado, en_empresa, base):
 def test_permisos(cargado, en_empresa):
     roles = {r["nombre"]: r["id"] for r in cargado.get("/api/roles").json()["data"]}
     acc = {**ACCESOS, "servigpoder": [*ACCESOS["servigpoder"], "armados"]}
-    cargado.post("/api/usuarios", json={"accesos": acc, "username": "consulta", "nombre": "consulta", "password": "clave-segura-1", "roles": [roles["Consulta personal armado"]]})
+    cargado.post("/api/usuarios", json={"accesos": acc, "username": "consulta", "nombre": "consulta", "password": "clave-segura-1", "roles": [roles["Consulta Validación Simetric"]]})
     cargado.post("/api/auth/logout")
     entrar(cargado, "consulta", "clave-segura-1")
     assert cargado.get(f"{API}/tablero").status_code == 200

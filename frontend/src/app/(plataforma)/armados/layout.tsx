@@ -17,5 +17,5 @@ const MENU: GrupoMenu[] = [
 ];
 
 export default function ArmadosLayout({ children }: { children: React.ReactNode }) {
-  return <ShellApp nombre="Personal armado" subtitulo="Exámenes Simetric" icono={Crosshair} inicio="/armados" menu={MENU}>{children}</ShellApp>;
+  return <ShellApp nombre="Validación Simetric" subtitulo="Personal armado" icono={Crosshair} inicio="/armados" menu={MENU}>{children}</ShellApp>;
 }

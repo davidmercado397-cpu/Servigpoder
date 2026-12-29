@@ -24,6 +24,8 @@ class Mensaje:
     texto: str = ""
     # Imágenes dentro del correo: {cid: (contenido, mime)}; en el HTML se usan como src="cid:<cid>"
     imagenes: dict[str, tuple[bytes, str]] = field(default_factory=dict)
+    # Archivos adjuntos: {nombre: (contenido, mime)}
+    adjuntos: dict[str, tuple[bytes, str]] = field(default_factory=dict)
 
 
 def plantilla(db: Session, titulo: str, cuerpo: str, empresa: str | None = None) -> tuple[str, dict[str, tuple[bytes, str]]]:
@@ -93,6 +95,9 @@ def enviar(mensajes: list[Mensaje]) -> list[str | None]:
                 for cid, (contenido, mime) in m.imagenes.items():
                     tipo, _, subtipo = mime.partition("/")
                     parte_html.add_related(contenido, maintype=tipo, subtype=subtipo or "png", cid=f"<{cid}>")
+            for nombre, (contenido, mime) in m.adjuntos.items():
+                tipo, _, subtipo = mime.partition("/")
+                msg.add_attachment(contenido, maintype=tipo, subtype=subtipo, filename=nombre)
             try:
                 servidor.send_message(msg)
                 errores.append(None)

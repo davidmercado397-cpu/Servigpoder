@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from app.api.deps import DbSession, require
 from app.core.auditoria import auditar
 from app.core.paginacion import Paginacion, paginar_consulta, paginar_lista
 from app.core.respuestas import ApiError, ApiResponse, ok
+from app.apps.armados.services.cruce import exigencia
 from app.apps.capacidad.models import (
     MatrizPeriodo, ProgramacionCarga, ProgramacionFila, Puesto, PuestoEquivalencia, Ubicacion, Usuario,
 )
@@ -39,7 +41,32 @@ def listar_puestos(db: DbSession, p: Paginacion, q: str = Query("", max_length=1
     columna = columna.desc().nulls_last() if direccion == "desc" else columna.asc().nulls_last()
     consulta = _consulta_puestos(q).order_by(None).order_by(columna, Ubicacion.codigo, Puesto.codigo)
     puestos, meta = paginar_consulta(db, consulta, p)
+    exige = exigencia(db)
+    for x in puestos:
+        x.exige_examen = exige.aplica(x.ubicacion_id, x.id)
     return ok(puestos, **meta)
+
+
+LLEVA_ARMA = {"auto": None, "si": True, "no": False}
+
+
+class ArmaVarios(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+    lleva_arma: Literal["auto", "si", "no"]
+
+
+@router.post("/puestos/arma", response_model=ApiResponse[dict])
+def cambiar_arma_varios(data: ArmaVarios, request: Request, db: DbSession,
+                        actual: Usuario = Depends(require("capacidad.maestros.gestionar"))):
+    """Marca si varios puestos llevan arma: lo usa el desarrollo «Personal armado» de inmediato."""
+    puestos = list(db.scalars(select(Puesto).where(Puesto.id.in_(set(data.ids)))).unique())
+    if len(puestos) != len(set(data.ids)):
+        raise ApiError(404, "Algunos puestos no existen")
+    for puesto in puestos:
+        puesto.lleva_arma = LLEVA_ARMA[data.lleva_arma]
+    auditar(db, request, "puestos_lleva_arma", actual.id, lleva_arma=data.lleva_arma, puestos=sorted(p.codigo for p in puestos))
+    db.commit()
+    return ok({"actualizados": len(puestos)})
 
 
 class CiudadVarios(BaseModel):
@@ -167,6 +194,8 @@ def editar_puesto(puesto_id: int, data: PuestoEditar, request: Request, db: DbSe
     if "ciudad" in cambios:
         ciudad = cambios.pop("ciudad").strip().upper() or None
         puesto.ciudad_manual = None if ciudad == (puesto.ubicacion.ciudad or "").strip().upper() else ciudad
+    if "lleva_arma" in cambios:
+        puesto.lleva_arma = LLEVA_ARMA[cambios.pop("lleva_arma")]
     for campo, valor in cambios.items():
         setattr(puesto, campo, valor)
     auditar(db, request, "puesto_editado", actual.id, puesto=puesto.codigo, codigo_anterior=anterior if anterior != puesto.codigo else None,

@@ -407,6 +407,26 @@ puesto: lo que se pacta con el cliente a nivel de contrato y el software contabl
   de horas y bolsas internas de publicidad y representación). El motor (`services/calculo.py`) está probado
   contra los valores del Excel de Palmaseca.
 
+## Personal armado
+
+Quién está en un puesto con arma letal y si tiene vigente el examen Simetric (un año). Empresa Servigpoder, código `armados`,
+tablas `arm_`.
+
+- **En vivo:** la base comercial (ubicaciones y puestos) y la programación se leen de Capacidad operativa, sin copia. El arma
+  apunta a la ubicación y al puesto, no al texto del PODER: si allá lo corrigen, el arma lo sigue.
+- **Regla de familia:** un arma en una ubicación hace que todos sus puestos exijan el examen. En Capacidad operativa → Maestros,
+  «Lleva arma» lo cambia por puesto: Automático, Sí (activa toda la ubicación) o No (ese puesto queda por fuera).
+- **Asignado** es cualquiera con turno ahí, incluidos los relevos, desde hace 15 días (configurable) en adelante. Cada fecha se toma
+  de la última carga que la trae.
+- **Archivos** (se leen y se descartan): control de armamento, contratos activos y exámenes Simetric (`.xls` o `.xlsx`). El de
+  armamento pesa más de 100 MB por las fotos: el navegador las quita antes de subirlo (`frontend/src/lib/aligerar-xlsx.ts`).
+- **PODER:** `257 10`, `257.10` y `257-10` son el mismo código. Lo que no se ubica queda «Por resolver» con una sugerencia por el nombre
+  del cliente (el de la base comercial o el que usa SIESA); lo confirmado se recuerda por el número de serie mientras el archivo no
+  cambie el PODER, el cliente o el lugar.
+- **Vale el último examen:** un «no apto» posterior anula el certificado anterior. Una cita no vuelve vigente a nadie.
+- **Correo semanal:** `app/core/tareas.py` revisa cada 5 minutos la `tarea` de cada desarrollo; el envío se aparta en la base antes de
+  mandarlo, así sale una sola vez aunque haya dos servidores durante un Deploy.
+
 ## Empresas
 
 Los desarrollos son por empresa (Servigpoder, SERA…) y **no comparten datos**: cada empresa tiene su propio

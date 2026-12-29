@@ -1,5 +1,6 @@
 from datetime import date, datetime, time
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -56,6 +57,9 @@ class PuestoOut(Orm):
     ciudad: str | None = None
     ciudad_manual: str | None = None
     descripcion_manual: bool = False
+    # Lo marcado a mano (vacío = automático) y si hoy exige el examen de armados (solo en la lista de puestos)
+    lleva_arma: bool | None = None
+    exige_examen: bool | None = None
 
 
 class PuestoEditar(BaseModel):
@@ -65,6 +69,7 @@ class PuestoEditar(BaseModel):
     ciudad: str | None = Field(default=None, max_length=80)
     excluido: bool | None = None
     activo: bool | None = None
+    lleva_arma: Literal["auto", "si", "no"] | None = None
 
 
 class PuestoCrear(BaseModel):

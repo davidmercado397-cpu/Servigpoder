@@ -44,6 +44,9 @@ class Puesto(Base):
     # Corregidos a mano en capacidad operativa: mandan sobre lo que llega al importar (la matriz no los pisa)
     ciudad_manual: Mapped[str | None] = mapped_column(String(80), nullable=True)  # vacío = la ciudad de la ubicación
     descripcion_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Personal armado: vacío = automático (según el control de armamento; un arma en la ubicación cubre a todos sus puestos),
+    # True = lleva arma (y con él toda su ubicación), False = este puesto no exige el examen
+    lleva_arma: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     ubicacion: Mapped[Ubicacion] = relationship(back_populates="puestos", lazy="joined")
 

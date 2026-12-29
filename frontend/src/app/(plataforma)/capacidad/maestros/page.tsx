@@ -16,7 +16,7 @@ type Tab = "aclarar" | "puestos" | "turnos" | "novedades";
 export default function MaestrosPage() {
   const [tab, setTab] = useState<Tab>("aclarar");
   return (
-    <div className="max-w-6xl">
+    <div className="max-w-7xl">
       <Titulo>Maestros</Titulo>
       <Pestanas<Tab>
         opciones={[["aclarar", "Puestos por aclarar"], ["puestos", "Ubicaciones y puestos"], ["turnos", "Horarios SIESA"], ["novedades", "Novedades"]]}
@@ -214,6 +214,18 @@ function PuestosTab() {
     cargar();
   }
 
+  /** «Lleva arma»: lo usa el desarrollo Personal armado de inmediato */
+  async function cambiarArma(ids: number[], valor: string) {
+    setError("");
+    try {
+      await api("/capacidad/maestros/puestos/arma", { method: "POST", json: { ids, lleva_arma: valor } });
+      if (ids.length > 1) setAviso(`${ids.length} puestos quedaron con «Lleva arma: ${{ auto: "automático", si: "sí", no: "no" }[valor]}».`);
+      cargar();
+    } catch (e) {
+      setError(mensajeError(e));
+    }
+  }
+
   async function guardarEdicion() {
     if (!edicion) return;
     setError("");
@@ -257,6 +269,9 @@ function PuestosTab() {
           <input className="input w-48" list="ciudades-puesto" placeholder="Nueva ciudad" value={ciudadVarios} onChange={(e) => setCiudadVarios(e.target.value)}
             title="Vacía = cada puesto vuelve a la ciudad de su ubicación" />
           <button className="btn-primario" onClick={cambiarCiudadVarios}>Cambiar ciudad</button>
+          <select className="input w-44" value="" aria-label="Lleva arma" onChange={(e) => e.target.value && cambiarArma([...marcados.keys()], e.target.value)}>
+            <option value="">Lleva arma…</option><option value="auto">Automático</option><option value="si">Sí</option><option value="no">No</option>
+          </select>
           <button className="btn-secundario" onClick={() => setMarcados(new Map())}>Quitar selección</button>
         </div>
       )}
@@ -281,6 +296,7 @@ function PuestosTab() {
                   </button>
                 </th>
               ))}
+              <th title="Automático: según el control de armamento de Personal armado. Si una ubicación tiene arma, todos sus puestos exigen el examen">Lleva arma</th>
               <th />
             </tr>
           </thead>
@@ -294,7 +310,7 @@ function PuestosTab() {
                 <td><input className="input min-w-48" value={edicion.descripcion} onChange={(e) => setEdicion({ ...edicion, descripcion: e.target.value })} /></td>
                 <td><input className="input w-40" list="ciudades-puesto" placeholder={p.ubicacion.ciudad ?? "Ciudad"} value={edicion.ciudad}
                   onChange={(e) => setEdicion({ ...edicion, ciudad: e.target.value })} title="Vacía = la ciudad de la ubicación" /></td>
-                <td colSpan={3} className="text-xs text-slate-500">El código anterior se sigue reconociendo al importar.</td>
+                <td colSpan={4} className="text-xs text-slate-500">El código anterior se sigue reconociendo al importar.</td>
                 <td className="whitespace-nowrap">
                   <button className="btn-primario px-2 py-1 text-xs" onClick={guardarEdicion}>Guardar</button>
                   <button className="ml-1 btn-secundario px-2 py-1 text-xs" onClick={() => { setEdicion(null); setError(""); }}>Cancelar</button>
@@ -311,6 +327,13 @@ function PuestosTab() {
                 <td>{p.tipo === "bolsa" ? <Insignia color="bg-purple-100 text-purple-800">Bolsa</Insignia> : "Operativo"}</td>
                 <td><input type="checkbox" checked={p.excluido} disabled={!puedeEditar} onChange={(e) => cambiar(p, "excluido", e.target.checked)} /></td>
                 <td><input type="checkbox" checked={p.activo} disabled={!puedeEditar} onChange={(e) => cambiar(p, "activo", e.target.checked)} /></td>
+                <td>
+                  <select className="input w-20 px-2 py-1 text-sm" title="Automático: según el control de armamento" aria-label={`Lleva arma ${p.codigo}`} disabled={!puedeEditar} value={p.lleva_arma == null ? "auto" : p.lleva_arma ? "si" : "no"}
+                    onChange={(e) => cambiarArma([p.id], e.target.value)}>
+                    <option value="auto">Auto</option><option value="si">Sí</option><option value="no">No</option>
+                  </select>
+                  {p.exige_examen && <span className="mt-0.5 block whitespace-nowrap text-xs font-medium text-amber-800" title="Su ubicación tiene arma: quien trabaje aquí debe tener el examen vigente">Exige examen</span>}
+                </td>
                 <td>{puedeEditar && <button className="text-sm text-marca-600 hover:underline" onClick={() => {
                   setError(""); setEdicion({ id: p.id, codigo: p.codigo, descripcion: p.descripcion, ciudad: p.ciudad_manual ?? "" });
                 }}>Editar</button>}</td>
@@ -321,6 +344,7 @@ function PuestosTab() {
         <Paginador meta={meta} onPagina={pag.setPagina} onTamano={pag.setTamano} />
       </div>
       <p className="text-xs text-slate-500">{(meta?.total ?? 0).toLocaleString("es-CO")} puestos. Un puesto inactivo no se proyecta al mes siguiente; uno excluido no entra al control.
+        <b>Lleva arma:</b> «Automático» sigue el control de armamento; con «Sí» toda la ubicación exige el examen, y con «No» ese puesto queda por fuera.
         Lo corregido con «Editar» (código, descripción y ciudad, marcado con ✎) manda sobre lo que llega al importar la matriz o la programación de SIESA.</p>
     </div>
   );

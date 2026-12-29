@@ -24,6 +24,8 @@ class App:
     roles_base: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
     router: Callable[[], APIRouter] | None = None
     seed: Callable[[Session], None] | None = None
+    # Tarea automática (app.core.tareas): recibe la sesión de la empresa y su código; decide si le toca correr
+    tarea: Callable[[Session, str], None] | None = None
 
     def __post_init__(self) -> None:
         malos = [p for p in self.permisos if not p.startswith(f"{self.codigo}.")]

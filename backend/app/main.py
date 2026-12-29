@@ -8,6 +8,7 @@ from app.core.config import API_VERSION, get_settings
 from app.core.empresas import dependencias_app
 from app.core.middleware import registrar_middlewares
 from app.core.respuestas import ApiResponse, ok, registrar_manejadores
+from app.core.tareas import ciclo_de_vida
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -21,6 +22,7 @@ app = FastAPI(
     docs_url="/api/docs" if docs else None,
     redoc_url=None,
     openapi_url="/api/openapi.json" if docs else None,
+    lifespan=ciclo_de_vida,
 )
 registrar_manejadores(app)
 registrar_middlewares(app)
